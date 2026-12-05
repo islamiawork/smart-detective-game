@@ -1,0 +1,8 @@
+{
+  "name": "SMART DETECTIVE - المحقق الذكي",
+  "description": "لعبة فيديو تعليمية تفاعلية بنمط مغامرات التحقيق يتنافس فيها الفريق الأحمر والفريق الأزرق لحل القضية عبر الأسئلة التعليمية.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

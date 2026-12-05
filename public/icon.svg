@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <defs>
+    <radialGradient id="bgGrad" cx="35%" cy="25%" r="80%">
+      <stop offset="0%" stop-color="#22305A" />
+      <stop offset="60%" stop-color="#10172A" />
+      <stop offset="100%" stop-color="#090D18" />
+    </radialGradient>
+    <linearGradient id="goldGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFE082" />
+      <stop offset="50%" stop-color="#F5C451" />
+      <stop offset="100%" stop-color="#C88A0B" />
+    </linearGradient>
+    <linearGradient id="lensGrad" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#93C5FD" stop-opacity="0.45" />
+      <stop offset="100%" stop-color="#673AB7" stop-opacity="0.55" />
+    </linearGradient>
+  </defs>
+
+  <!-- Full-bleed dark navy canvas -->
+  <rect width="512" height="512" rx="96" fill="url(#bgGrad)" />
+
+  <!-- Outer detective gold ring -->
+  <circle cx="256" cy="256" r="204" fill="none" stroke="url(#goldGrad)" stroke-width="10" opacity="0.85" />
+  <circle cx="256" cy="256" r="184" fill="none" stroke="#673AB7" stroke-width="6" opacity="0.7" />
+
+  <!-- Shield silhouette -->
+  <path d="M256 96 L372 138 V246 C372 324 320 384 256 414 C192 384 140 324 140 246 V138 Z"
+        fill="#19233D" stroke="url(#goldGrad)" stroke-width="10" stroke-linejoin="round" />
+
+  <!-- Magnifying glass handle -->
+  <path d="M294 282 L352 340" stroke="url(#goldGrad)" stroke-width="26" stroke-linecap="round" />
+  <path d="M294 282 L352 340" stroke="#7A4F02" stroke-width="8" stroke-linecap="round" opacity="0.45" />
+
+  <!-- Magnifying glass rim & lens -->
+  <circle cx="238" cy="226" r="68" fill="url(#lensGrad)" stroke="url(#goldGrad)" stroke-width="18" />
+  <!-- Lens highlight -->
+  <path d="M202 198 A46 46 0 0 1 252 182" fill="none" stroke="#FFFFFF" stroke-width="8" stroke-linecap="round" opacity="0.75" />
+
+  <!-- Mystery Star Spark inside lens -->
+  <path d="M238 196 L246 218 L268 226 L246 234 L238 256 L230 234 L208 226 L230 218 Z" fill="#F5C451" />
+</svg>
