@@ -2,6 +2,8 @@ import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
 import { Award, Home, RotateCcw, Scale, Star, Trophy } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
+import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
+import { TeamAccusation } from '../../types/game';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
@@ -13,6 +15,8 @@ interface VictoryStageProps {
   blueScore: number;
   redStars: number;
   blueStars: number;
+  redAccusation: TeamAccusation | null;
+  blueAccusation: TeamAccusation | null;
   onPlayAgain: () => void;
   onBackToMenu: () => void;
 }
@@ -27,11 +31,32 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
   blueScore,
   redStars,
   blueStars,
+  redAccusation,
+  blueAccusation,
   onPlayAgain,
   onBackToMenu,
 }) => {
-  const isDraw = redScore === blueScore;
-  const winner = redScore > blueScore ? 'red' : 'blue';
+  const culpritId = CASE_01_ROYAL_JEWEL.case_truth.culprit_id;
+  const accusationBonus = CASE_01_ROYAL_JEWEL.scoring.correct_accusation_points;
+  const redBonus = redAccusation?.suspectId === culpritId ? accusationBonus : 0;
+  const blueBonus = blueAccusation?.suspectId === culpritId ? accusationBonus : 0;
+
+  const redTotal = redScore + redBonus;
+  const blueTotal = blueScore + blueBonus;
+
+  // Tie-breaker: highest_question_score_then_correct_accusation
+  let isDraw = false;
+  let winner: 'red' | 'blue' = 'red';
+  if (redTotal !== blueTotal) {
+    winner = redTotal > blueTotal ? 'red' : 'blue';
+  } else if (redScore !== blueScore) {
+    winner = redScore > blueScore ? 'red' : 'blue';
+  } else if (redBonus !== blueBonus) {
+    winner = redBonus > blueBonus ? 'red' : 'blue';
+  } else {
+    isDraw = true;
+  }
+
   const winnerName = winner === 'red' ? redTeamName : blueTeamName;
 
   useEffect(() => {
@@ -126,10 +151,12 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
             )}
             <DetectiveImage src={GAME_ASSETS.redTeam} alt={redTeamName} className="h-36 md:h-44 w-auto" />
             <h3 className="text-2xl font-black text-white">{redTeamName}</h3>
-            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{redScore}</div>
-            <p className="text-sm font-bold text-white/75">نقطة</p>
+            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{redTotal}</div>
+            <p className="text-sm font-bold text-white/80 tabular-nums">
+              نقاط الأسئلة: {redScore} · اتهام صحيح: +{redBonus}
+            </p>
             <div className="flex flex-wrap justify-center gap-1">
-              {Array.from({ length: redStars }).map((_, idx) => (
+              {Array.from({ length: Math.min(redStars, 10) }).map((_, idx) => (
                 <Star key={idx} className="w-5 h-5 text-[#F5C451] fill-[#F5C451]" />
               ))}
             </div>
@@ -178,10 +205,12 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
             )}
             <DetectiveImage src={GAME_ASSETS.blueTeam} alt={blueTeamName} className="h-36 md:h-44 w-auto" />
             <h3 className="text-2xl font-black text-white">{blueTeamName}</h3>
-            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{blueScore}</div>
-            <p className="text-sm font-bold text-white/75">نقطة</p>
+            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{blueTotal}</div>
+            <p className="text-sm font-bold text-white/80 tabular-nums">
+              نقاط الأسئلة: {blueScore} · اتهام صحيح: +{blueBonus}
+            </p>
             <div className="flex flex-wrap justify-center gap-1">
-              {Array.from({ length: blueStars }).map((_, idx) => (
+              {Array.from({ length: Math.min(blueStars, 10) }).map((_, idx) => (
                 <Star key={idx} className="w-5 h-5 text-[#F5C451] fill-[#F5C451]" />
               ))}
             </div>

@@ -1,17 +1,20 @@
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
   CheckCircle2,
+  Eye,
   Home,
   SlidersHorizontal,
   Star,
   Volume2,
   VolumeX,
+  X,
   XCircle,
 } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
-import { AnswerFeedback, Question, TeamId } from '../../types/game';
+import { getInvestigationEvidence } from '../../data/case01';
+import { AnswerFeedback, EvidenceId, Question, TeamId } from '../../types/game';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
@@ -26,6 +29,7 @@ interface GameplayStageProps {
   blueScore: number;
   redStars: number;
   blueStars: number;
+  unlockedEvidenceIds: EvidenceId[];
   feedback: AnswerFeedback | null;
   autoAdvanceSeconds: number;
   soundEnabled: boolean;
@@ -49,6 +53,7 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
   blueScore,
   redStars,
   blueStars,
+  unlockedEvidenceIds,
   feedback,
   autoAdvanceSeconds,
   soundEnabled,
@@ -58,19 +63,30 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
   onOpenTeacherPanel,
   onExitToMenu,
 }) => {
+  const [evidencePreviewOpen, setEvidencePreviewOpen] = useState(false);
+
   const currentQuestion = questions[currentIndex];
   const totalQuestions = questions.length;
   const progressPercent = totalQuestions > 0 ? ((currentIndex + (feedback ? 1 : 0)) / totalQuestions) * 100 : 0;
   const isLastQuestion = currentIndex >= totalQuestions - 1;
+  const unlockedEvidence = feedback?.unlockedEvidenceId
+    ? getInvestigationEvidence(feedback.unlockedEvidenceId)
+    : undefined;
 
-  // Auto-advance timer after answering
   useEffect(() => {
-    if (!feedback || autoAdvanceSeconds <= 0) return;
+    if (!feedback) {
+      setEvidencePreviewOpen(false);
+    }
+  }, [feedback]);
+
+  // Auto-advance timer after answering (paused if inspecting evidence modal)
+  useEffect(() => {
+    if (!feedback || autoAdvanceSeconds <= 0 || evidencePreviewOpen) return;
     const timer = window.setTimeout(() => {
       onNextQuestion();
     }, autoAdvanceSeconds * 1000);
     return () => window.clearTimeout(timer);
-  }, [feedback, autoAdvanceSeconds, onNextQuestion]);
+  }, [feedback, autoAdvanceSeconds, evidencePreviewOpen, onNextQuestion]);
 
   // Keyboard shortcuts (1-4 or A-D for options, Enter/Space for Continue)
   useEffect(() => {
@@ -142,7 +158,7 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
           {/* Center Progress Track */}
           <div className="flex-1 min-w-[220px] max-w-xl mx-auto">
             <div className="flex items-center justify-between text-xs font-bold text-white/75 mb-1.5 tabular-nums">
-              <span>تقدم القضية</span>
+              <span>تقدم القضية · الأدلة المفتوحة {unlockedEvidenceIds.length}/5</span>
               <span>{Math.round(progressPercent)}%</span>
             </div>
             <div className="h-3.5 w-full rounded-full bg-[#19233D] border border-white/15 overflow-hidden p-0.5">
@@ -254,9 +270,9 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
                 الدور الحالي: <span className="text-[#F5C451]">{activeTeamName}</span>
               </span>
             </div>
-            {currentQuestion.subject && (
+            {(currentQuestion.category || currentQuestion.subject) && (
               <span className="text-sm font-bold text-white/80 whitespace-nowrap">
-                المجال · {currentQuestion.subject}
+                التصنيف · {currentQuestion.category || currentQuestion.subject}
               </span>
             )}
           </div>
@@ -362,7 +378,9 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
                     </div>
                     <p className="text-sm md:text-base font-bold text-white/90 mt-0.5">
                       {feedback.isCorrect
-                        ? `تمت إضافة نقطة ونجمة ذهبية لصالح ${activeTeamName}`
+                        ? unlockedEvidence
+                          ? `نقطة لصالح ${activeTeamName} · تم فتح الدليل ${unlockedEvidence.number}: ${unlockedEvidence.title_ar}`
+                          : `تمت إضافة نقطة ونجمة ذهبية لصالح ${activeTeamName}`
                         : `الإجابة الصحيحة هي: (${OPTION_LETTERS[feedback.correctIndex]}) ${
                             currentQuestion.options[feedback.correctIndex]
                           }`}
@@ -370,19 +388,35 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
                   </div>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    sfx.playTransition();
-                    onNextQuestion();
-                  }}
-                  className="game-btn-gold flex items-center gap-2 px-6 py-3 rounded-xl font-black text-base md:text-lg shrink-0 cursor-pointer whitespace-nowrap"
-                >
-                  <span>
-                    {isLastQuestion ? 'كشف النتيجة النهائية' : 'CONTINUE · التالي'}
-                  </span>
-                  <ArrowLeft className="w-5 h-5" />
-                </button>
+                <div className="flex flex-wrap items-center gap-2.5 shrink-0">
+                  {unlockedEvidence && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.playClick();
+                        setEvidencePreviewOpen(true);
+                      }}
+                      className="flex items-center gap-2 px-4 py-3 rounded-xl bg-[#10172A]/85 hover:bg-[#10172A] border border-[#F5C451]/60 text-sm font-black text-[#F5C451] cursor-pointer whitespace-nowrap"
+                    >
+                      <Eye className="w-4 h-4" />
+                      <span>معاينة الدليل {unlockedEvidence.number}</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.playTransition();
+                      onNextQuestion();
+                    }}
+                    className="game-btn-gold flex items-center gap-2 px-6 py-3 rounded-xl font-black text-base md:text-lg shrink-0 cursor-pointer whitespace-nowrap"
+                  >
+                    <span>
+                      {isLastQuestion ? 'الانتقال لغرفة الاستجواب' : 'CONTINUE · التالي'}
+                    </span>
+                    <ArrowLeft className="w-5 h-5" />
+                  </button>
+                </div>
               </motion.div>
             )}
           </AnimatePresence>
@@ -435,6 +469,42 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
           </div>
         </aside>
       </main>
+
+      {/* Unlocked Evidence Quick Inspection Modal */}
+      {evidencePreviewOpen && unlockedEvidence && (
+        <div
+          className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4"
+          onClick={() => setEvidencePreviewOpen(false)}
+        >
+          <div
+            className="game-panel rounded-3xl max-w-3xl w-full overflow-hidden flex flex-col"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-6 py-3.5 border-b border-white/10 flex items-center justify-between bg-[#0B1020]/90">
+              <h4 className="text-lg font-black text-[#F5C451]">
+                تم فتح الدليل {unlockedEvidence.number}: {unlockedEvidence.title_ar}
+              </h4>
+              <button
+                type="button"
+                onClick={() => setEvidencePreviewOpen(false)}
+                className="p-2 rounded-xl bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+            <div className="p-4 bg-[#0B1020] flex flex-col items-center gap-3">
+              <img
+                src={unlockedEvidence.imageSrc}
+                alt={unlockedEvidence.title_ar}
+                className="w-full max-h-[65vh] object-contain rounded-2xl"
+              />
+              <p className="text-sm md:text-base font-bold text-white/90 text-center">
+                {unlockedEvidence.player_text_ar}
+              </p>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

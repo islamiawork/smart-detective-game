@@ -74,11 +74,12 @@ export const IntroStage: React.FC<IntroStageProps> = ({ videoSrc, onFinish }) =>
   };
 
   return (
-    <div className="relative w-full h-screen bg-black flex items-center justify-center overflow-hidden">
+    <div className="relative w-full h-[100dvh] bg-black flex items-center justify-center overflow-hidden">
       {!videoError ? (
         <video
           ref={videoRef}
           src={videoSrc}
+          preload="auto"
           className="w-full h-full object-contain bg-black"
           playsInline
           onEnded={onFinish}
@@ -88,15 +89,26 @@ export const IntroStage: React.FC<IntroStageProps> = ({ videoSrc, onFinish }) =>
         <div className="flex flex-col items-center justify-center gap-6 p-8 text-center">
           <h2 className="text-3xl font-extrabold text-[#F5C451]">SMART DETECTIVE – المحقق الذكي</h2>
           <p className="text-white/75 text-lg max-w-md">
-            تعذر تشغيل ملف الفيديو المحلي. يمكنك متابعة الدخول إلى اللعبة مباشرة.
+            تعذر تشغيل ملف الفيديو المحلي. يمكنك إعادة المحاولة أو الدخول إلى اللعبة مباشرة.
           </p>
-          <button
-            type="button"
-            onClick={onFinish}
-            className="game-btn-gold px-8 py-4 rounded-xl text-xl font-extrabold cursor-pointer"
-          >
-            الدخول إلى القائمة الرئيسية
-          </button>
+          <div className="flex flex-wrap items-center justify-center gap-3">
+            <button
+              type="button"
+              onClick={() => {
+                setVideoError(false);
+              }}
+              className="game-btn-violet px-6 py-4 rounded-xl text-lg font-extrabold cursor-pointer"
+            >
+              إعادة المحاولة
+            </button>
+            <button
+              type="button"
+              onClick={onFinish}
+              className="game-btn-gold px-8 py-4 rounded-xl text-xl font-extrabold cursor-pointer"
+            >
+              الدخول إلى القائمة الرئيسية
+            </button>
+          </div>
         </div>
       )}
 

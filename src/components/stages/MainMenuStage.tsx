@@ -1,6 +1,6 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { BookOpen, Film, Play, Settings, SlidersHorizontal, Wifi, WifiOff } from 'lucide-react';
+import { BookOpen, Film, Lock, Play, Settings, SlidersHorizontal, Wifi, WifiOff } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { DetectiveImage } from '../DetectiveImage';
@@ -11,6 +11,7 @@ interface MainMenuStageProps {
   redTeamName: string;
   blueTeamName: string;
   onPlayGame: () => void;
+  onPlayCase02: () => void;
   onHowToPlay: () => void;
   onOpenSettings: () => void;
   onOpenTeacherPanel: () => void;
@@ -22,6 +23,7 @@ export const MainMenuStage: React.FC<MainMenuStageProps> = ({
   redTeamName,
   blueTeamName,
   onPlayGame,
+  onPlayCase02,
   onHowToPlay,
   onOpenSettings,
   onOpenTeacherPanel,
@@ -193,48 +195,74 @@ export const MainMenuStage: React.FC<MainMenuStageProps> = ({
           </div>
         </div>
 
-        {/* Action Buttons Dock */}
+        {/* Action Buttons Dock: Case 01 + Case 02 */}
         <motion.div
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.5, delay: 0.25 }}
-          className="flex flex-col sm:flex-row items-center justify-center gap-4 w-full max-w-3xl mt-2"
+          className="flex flex-col items-center justify-center gap-3.5 w-full max-w-4xl mt-2"
         >
-          <button
-            type="button"
-            onClick={() => {
-              sfx.playTransition();
-              onPlayGame();
-            }}
-            className="game-btn-gold w-full sm:w-auto min-w-[260px] flex items-center justify-center gap-3 px-10 py-4 rounded-2xl text-xl md:text-2xl font-black cursor-pointer whitespace-nowrap"
-          >
-            <Play className="w-7 h-7 fill-current" />
-            <span>PLAY GAME · ابدأ اللعب</span>
-          </button>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5 w-full">
+            <button
+              type="button"
+              onClick={() => {
+                sfx.playTransition();
+                onPlayGame();
+              }}
+              className="game-btn-gold w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl text-lg md:text-xl font-black cursor-pointer"
+            >
+              <Play className="w-6 h-6 fill-current shrink-0" />
+              <div className="text-right">
+                <div className="leading-tight">القضية 1 · سرقة الجوهرة الملكية</div>
+                <div className="text-[11px] font-extrabold opacity-80">
+                  التحقيق + بنك الـ 600 سؤال الثقافي
+                </div>
+              </div>
+            </button>
 
-          <button
-            type="button"
-            onClick={() => {
-              sfx.playClick();
-              onHowToPlay();
-            }}
-            className="game-btn-violet w-full sm:w-auto flex items-center justify-center gap-2.5 px-7 py-4 rounded-2xl text-lg font-extrabold cursor-pointer whitespace-nowrap"
-          >
-            <BookOpen className="w-5 h-5 text-[#F5C451]" />
-            <span>HOW TO PLAY · طريقة اللعب</span>
-          </button>
+            <button
+              type="button"
+              onClick={() => {
+                sfx.playTransition();
+                onPlayCase02();
+              }}
+              className="w-full flex items-center justify-center gap-3 px-6 py-4 rounded-2xl bg-gradient-to-b from-[#0E2A47] to-[#09182D] hover:from-[#12375C] hover:to-[#0C213D] border-2 border-cyan-400/70 text-white shadow-[0_12px_30px_rgba(34,211,238,0.22)] transition-all hover:-translate-y-0.5 text-lg md:text-xl font-black cursor-pointer"
+            >
+              <Lock className="w-6 h-6 text-cyan-300 shrink-0" />
+              <div className="text-right">
+                <div className="leading-tight">القضية 2 · لغز الخزنة المغلقة</div>
+                <div className="text-[11px] font-bold text-cyan-200/90">
+                  تحقيق جنائي سينمائي · 7 أدلة و4 مشتبه بهم
+                </div>
+              </div>
+            </button>
+          </div>
 
-          <button
-            type="button"
-            onClick={() => {
-              sfx.playClick();
-              onOpenSettings();
-            }}
-            className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl bg-[#19233D] hover:bg-[#223054] border border-white/20 text-white text-lg font-bold shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer whitespace-nowrap"
-          >
-            <Settings className="w-5 h-5 text-[#F5C451]" />
-            <span>SETTINGS · الإعدادات</span>
-          </button>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 w-full">
+            <button
+              type="button"
+              onClick={() => {
+                sfx.playClick();
+                onHowToPlay();
+              }}
+              className="game-btn-violet w-full sm:w-auto flex items-center justify-center gap-2.5 px-7 py-3 rounded-2xl text-base font-extrabold cursor-pointer whitespace-nowrap"
+            >
+              <BookOpen className="w-5 h-5 text-[#F5C451]" />
+              <span>HOW TO PLAY · طريقة اللعب</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                sfx.playClick();
+                onOpenSettings();
+              }}
+              className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 py-3 rounded-2xl bg-[#19233D] hover:bg-[#223054] border border-white/20 text-white text-base font-bold shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer whitespace-nowrap"
+            >
+              <Settings className="w-5 h-5 text-[#F5C451]" />
+              <span>SETTINGS · الإعدادات</span>
+            </button>
+          </div>
         </motion.div>
       </main>
     </div>

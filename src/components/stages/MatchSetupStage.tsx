@@ -1,7 +1,8 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { ArrowRight, Play, Shield, SlidersHorizontal, Swords } from 'lucide-react';
+import { ArrowRight, Layers, Loader2, Play, Shield, SlidersHorizontal, Swords } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
+import { ALL_CATEGORIES_KEY, CategorySummary } from '../../utils/questionBank';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
@@ -10,10 +11,15 @@ interface MatchSetupStageProps {
   blueTeamName: string;
   questionCount: number;
   availableQuestionCount: number;
+  totalBankCount: number;
+  selectedCategory: string;
+  categorySummaries: CategorySummary[];
+  isBankLoading: boolean;
   missionTitle: string;
   onUpdateRedName: (name: string) => void;
   onUpdateBlueName: (name: string) => void;
   onUpdateQuestionCount: (count: number) => void;
+  onUpdateSelectedCategory: (category: string) => void;
   onStartMission: () => void;
   onBackToMenu: () => void;
   onOpenTeacherPanel: () => void;
@@ -24,16 +30,27 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
   blueTeamName,
   questionCount,
   availableQuestionCount,
+  totalBankCount,
+  selectedCategory,
+  categorySummaries,
+  isBankLoading,
   missionTitle,
   onUpdateRedName,
   onUpdateBlueName,
   onUpdateQuestionCount,
+  onUpdateSelectedCategory,
   onStartMission,
   onBackToMenu,
   onOpenTeacherPanel,
 }) => {
-  const countOptions = [4, 6, 8, 10, 12, 16].filter((c) => c <= Math.max(availableQuestionCount, 4));
-  if (availableQuestionCount > 0 && !countOptions.includes(availableQuestionCount) && availableQuestionCount <= 20) {
+  const countOptions = [6, 8, 10, 12, 16, 20].filter(
+    (c) => c <= Math.max(availableQuestionCount, 6)
+  );
+  if (
+    availableQuestionCount > 0 &&
+    availableQuestionCount < 6 &&
+    !countOptions.includes(availableQuestionCount)
+  ) {
     countOptions.push(availableQuestionCount);
     countOptions.sort((a, b) => a - b);
   }
@@ -74,8 +91,8 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
       </header>
 
       {/* Main VS Arena */}
-      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 md:px-8 py-6 max-w-7xl w-full mx-auto">
-        <div className="w-full grid grid-cols-1 lg:grid-cols-11 gap-6 items-stretch">
+      <main className="relative z-10 flex-1 flex flex-col items-center justify-center px-4 md:px-8 py-5 max-w-7xl w-full mx-auto">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-11 gap-5 items-stretch">
           {/* Red Detectives Card */}
           <motion.section
             initial={{ opacity: 0, x: 30 }}
@@ -92,7 +109,7 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
               <DetectiveImage
                 src={GAME_ASSETS.redTeam}
                 alt={redTeamName}
-                className="h-48 md:h-56 w-auto drop-shadow-[0_12px_24px_rgba(225,29,72,0.4)]"
+                className="h-44 md:h-52 w-auto drop-shadow-[0_12px_24px_rgba(225,29,72,0.4)]"
               />
             </div>
 
@@ -117,23 +134,55 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.45, delay: 0.1 }}
-            className="lg:col-span-3 game-panel rounded-3xl p-6 flex flex-col items-center justify-between text-center gap-5"
+            className="lg:col-span-3 game-panel rounded-3xl p-5 flex flex-col items-center justify-between text-center gap-4"
           >
             <div className="space-y-1">
-              <div className="w-16 h-16 mx-auto rounded-2xl bg-[#673AB7]/40 border border-[#F5C451]/50 flex items-center justify-center">
-                <Swords className="w-8 h-8 text-[#F5C451]" />
+              <div className="w-14 h-14 mx-auto rounded-2xl bg-[#673AB7]/40 border border-[#F5C451]/50 flex items-center justify-center">
+                <Swords className="w-7 h-7 text-[#F5C451]" />
               </div>
-              <p className="text-xs font-bold text-[#F5C451] pt-2">اسم المهمة الحالية</p>
-              <h3 className="text-xl font-black text-white">{missionTitle}</h3>
+              <p className="text-xs font-bold text-[#F5C451] pt-1">اسم المهمة الحالية</p>
+              <h3 className="text-lg font-black text-white">{missionTitle}</h3>
             </div>
 
-            <div className="w-full space-y-3 border-y border-white/10 py-5">
+            {/* Category Selector */}
+            <div className="w-full space-y-1.5 border-t border-white/10 pt-3 text-right">
+              <label
+                htmlFor="match-category-select"
+                className="flex items-center justify-center gap-1.5 text-xs font-bold text-white/85"
+              >
+                <Layers className="w-3.5 h-3.5 text-[#F5C451]" />
+                <span>تصنيف أسئلة الجولة</span>
+              </label>
+              <select
+                id="match-category-select"
+                value={selectedCategory}
+                onChange={(e) => {
+                  sfx.playClick();
+                  onUpdateSelectedCategory(e.target.value);
+                }}
+                className="w-full px-3 py-2.5 rounded-xl bg-[#10172A] border border-[#F5C451]/45 focus:border-[#F5C451] focus:outline-none text-white text-sm font-bold cursor-pointer"
+              >
+                <option value={ALL_CATEGORIES_KEY}>
+                  جميع التصنيفات ({totalBankCount} سؤال)
+                </option>
+                {categorySummaries
+                  .filter((cat) => cat.total > 0)
+                  .map((cat) => (
+                    <option key={cat.name} value={cat.name}>
+                      {cat.name} ({cat.total} سؤال)
+                    </option>
+                  ))}
+              </select>
+            </div>
+
+            {/* Question Count Controls */}
+            <div className="w-full space-y-2.5 border-y border-white/10 py-3.5">
               <p className="text-sm font-bold text-white/90">
                 عدد أسئلة الجولة
                 <span className="text-[#F5C451] mr-2 tabular-nums">({questionCount} سؤال)</span>
               </p>
 
-              <div className="flex flex-wrap items-center justify-center gap-2">
+              <div className="flex flex-wrap items-center justify-center gap-1.5">
                 {countOptions.map((count) => {
                   const active = questionCount === count;
                   return (
@@ -144,7 +193,7 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
                         sfx.playClick();
                         onUpdateQuestionCount(count);
                       }}
-                      className={`min-w-[48px] px-3.5 py-2.5 rounded-xl font-black text-base tabular-nums transition-all cursor-pointer ${
+                      className={`min-w-[42px] px-3 py-1.5 rounded-xl font-black text-sm tabular-nums transition-all cursor-pointer ${
                         active
                           ? 'bg-[#F5C451] text-[#10172A] shadow-lg scale-105'
                           : 'bg-[#10172A] text-white/80 border border-white/15 hover:border-[#F5C451]/60'
@@ -156,8 +205,33 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
                 })}
               </div>
 
-              <p className="text-xs text-white/60 tabular-nums">
-                الأسئلة الجاهزة في البنك: {availableQuestionCount} سؤال
+              <div className="flex items-center justify-center gap-2 pt-1">
+                <span className="text-xs font-bold text-white/65">أو خصص العدد:</span>
+                <input
+                  type="number"
+                  min={1}
+                  max={Math.max(1, availableQuestionCount)}
+                  value={questionCount || 1}
+                  onChange={(e) => {
+                    const parsed = Math.max(
+                      1,
+                      Math.min(Math.max(1, availableQuestionCount), Number(e.target.value) || 1)
+                    );
+                    onUpdateQuestionCount(parsed);
+                  }}
+                  className="w-20 px-2.5 py-1 rounded-lg bg-[#10172A] border border-white/20 focus:border-[#F5C451] focus:outline-none text-white text-center font-black text-sm tabular-nums"
+                />
+              </div>
+
+              <p className="text-xs text-white/65 tabular-nums flex items-center justify-center gap-1.5">
+                {isBankLoading ? (
+                  <>
+                    <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F5C451]" />
+                    <span>جارٍ تجهيز بنك الأسئلة المحلي...</span>
+                  </>
+                ) : (
+                  <span>الأسئلة المتاحة لهذا الاختيار: {availableQuestionCount} سؤال</span>
+                )}
               </p>
             </div>
 
@@ -168,9 +242,9 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
                 sfx.playTransition();
                 onStartMission();
               }}
-              className="game-btn-gold w-full flex items-center justify-center gap-2.5 px-6 py-4 rounded-2xl text-xl font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+              className="game-btn-gold w-full flex items-center justify-center gap-2.5 px-5 py-3.5 rounded-2xl text-lg font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
             >
-              <Play className="w-6 h-6 fill-current" />
+              <Play className="w-5 h-5 fill-current" />
               <span>START MISSION · بدء المهمة</span>
             </button>
           </motion.section>
@@ -191,7 +265,7 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
               <DetectiveImage
                 src={GAME_ASSETS.blueTeam}
                 alt={blueTeamName}
-                className="h-48 md:h-56 w-auto drop-shadow-[0_12px_24px_rgba(37,99,235,0.4)]"
+                className="h-44 md:h-52 w-auto drop-shadow-[0_12px_24px_rgba(37,99,235,0.4)]"
               />
             </div>
 

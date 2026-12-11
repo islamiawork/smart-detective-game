@@ -16,16 +16,7 @@ export default defineConfig(() => {
         filename: 'sw.ts',
         registerType: 'autoUpdate',
         manifestFilename: 'manifest.json',
-        includeAssets: [
-          'favicon.ico',
-          'icon.svg',
-          'apple-touch-icon.png',
-          'pwa-192x192.png',
-          'pwa-512x512.png',
-          'pwa-maskable-512x512.png',
-          'assets/aistudio/*.png',
-          'assets/aistudio/*.mp4',
-        ],
+        includeAssets: [],
         manifest: {
           id: '/',
           name: 'SMART DETECTIVE – المحقق الذكي',
@@ -62,8 +53,9 @@ export default defineConfig(() => {
           ],
         },
         injectManifest: {
-          globPatterns: ['**/*.{js,css,html,ico,png,svg,mjs,mp4,woff,woff2}'],
-          maximumFileSizeToCacheInBytes: 30 * 1024 * 1024, // 30 MiB to include intro MP4 & character PNGs
+          globPatterns: ['**/*.{js,css,html,ico,png,svg,mjs,woff,woff2}'],
+          globIgnores: ['assets/aistudio/**'],
+          maximumFileSizeToCacheInBytes: 10 * 1024 * 1024,
         },
         devOptions: {
           enabled: true,

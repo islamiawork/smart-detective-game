@@ -1,13 +1,22 @@
+import { GAME_ASSETS } from '../constants/assets';
 import { DEFAULT_QUESTIONS, DEFAULT_SETTINGS } from '../data/defaultQuestions';
-import { GameSettings, Question } from '../types/game';
+import { EvidenceId, GameSettings, Question, TeamAccusation } from '../types/game';
+import { getQuestionCategory, parseQuestionBankPayload } from './questionBank';
 
 const QUESTIONS_STORAGE_KEY = 'smart_detective_questions_v1';
 const SETTINGS_STORAGE_KEY = 'smart_detective_settings_v1';
 const MATCH_STORAGE_KEY = 'smart_detective_match_v1';
+const CULTURAL_SEEDED_KEY = 'cultural_600_seeded_v1';
+const LAST_ROUND_IDS_KEY = 'last_round_question_ids_v1';
 
 const IDB_NAME = 'smart_detective_db';
-const IDB_VERSION = 1;
-const IDB_STORE = 'kv_store';
+const IDB_VERSION = 2;
+const IDB_KV_STORE = 'kv_store';
+const IDB_QUESTIONS_STORE = 'questions_bank';
+
+interface StoredQuestionRecord extends Question {
+  order: number;
+}
 
 export interface SavedMatchState {
   roundQuestions: Question[];
@@ -17,15 +26,9 @@ export interface SavedMatchState {
   redStars: number;
   blueStars: number;
   inProgress: boolean;
-}
-
-export interface FullBackupPayload {
-  backupVersion: number;
-  exportedAt: string;
-  missionTitle: string;
-  settings: GameSettings;
-  questions: Question[];
-  matchState?: SavedMatchState;
+  unlockedEvidenceIds?: EvidenceId[];
+  redAccusation?: TeamAccusation | null;
+  blueAccusation?: TeamAccusation | null;
 }
 
 function openDatabase(): Promise<IDBDatabase> {
@@ -37,8 +40,13 @@ function openDatabase(): Promise<IDBDatabase> {
     const request = indexedDB.open(IDB_NAME, IDB_VERSION);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(IDB_STORE)) {
-        db.createObjectStore(IDB_STORE);
+      if (!db.objectStoreNames.contains(IDB_KV_STORE)) {
+        db.createObjectStore(IDB_KV_STORE);
+      }
+      if (!db.objectStoreNames.contains(IDB_QUESTIONS_STORE)) {
+        const qStore = db.createObjectStore(IDB_QUESTIONS_STORE, { keyPath: 'id' });
+        qStore.createIndex('category', 'category', { unique: false });
+        qStore.createIndex('order', 'order', { unique: false });
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -50,8 +58,8 @@ async function idbGet<T>(key: string): Promise<T | null> {
   try {
     const db = await openDatabase();
     return await new Promise<T | null>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readonly');
-      const store = tx.objectStore(IDB_STORE);
+      const tx = db.transaction(IDB_KV_STORE, 'readonly');
+      const store = tx.objectStore(IDB_KV_STORE);
       const req = store.get(key);
       req.onsuccess = () => resolve((req.result as T) ?? null);
       req.onerror = () => reject(req.error);
@@ -65,14 +73,14 @@ async function idbSet<T>(key: string, value: T): Promise<void> {
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
+      const tx = db.transaction(IDB_KV_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_KV_STORE);
       const req = store.put(value, key);
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
     });
   } catch {
-    // Fallback remains in localStorage
+    // Ignore storage failure
   }
 }
 
@@ -80,8 +88,8 @@ async function idbDelete(key: string): Promise<void> {
   try {
     const db = await openDatabase();
     await new Promise<void>((resolve, reject) => {
-      const tx = db.transaction(IDB_STORE, 'readwrite');
-      const store = tx.objectStore(IDB_STORE);
+      const tx = db.transaction(IDB_KV_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_KV_STORE);
       const req = store.delete(key);
       req.onsuccess = () => resolve();
       req.onerror = () => reject(req.error);
@@ -91,26 +99,97 @@ async function idbDelete(key: string): Promise<void> {
   }
 }
 
+async function idbGetAllQuestions(): Promise<Question[] | null> {
+  try {
+    const db = await openDatabase();
+    const records = await new Promise<StoredQuestionRecord[]>((resolve, reject) => {
+      const tx = db.transaction(IDB_QUESTIONS_STORE, 'readonly');
+      const store = tx.objectStore(IDB_QUESTIONS_STORE);
+      const req = store.getAll();
+      req.onsuccess = () => resolve((req.result as StoredQuestionRecord[]) ?? []);
+      req.onerror = () => reject(req.error);
+    });
+
+    if (records.length > 0) {
+      records.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
+      return records.map(({ order: _order, ...question }) => question);
+    }
+
+    // Legacy v1 migration check from kv_store
+    const legacy = await idbGet<Question[]>(QUESTIONS_STORAGE_KEY);
+    if (Array.isArray(legacy) && legacy.length > 0) {
+      return normalizeQuestions(legacy);
+    }
+    return null;
+  } catch {
+    return null;
+  }
+}
+
+async function idbSaveAllQuestions(questions: Question[]): Promise<void> {
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_QUESTIONS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_QUESTIONS_STORE);
+      store.clear();
+      questions.forEach((q, idx) => {
+        const category = getQuestionCategory(q);
+        const record: StoredQuestionRecord = {
+          ...q,
+          category,
+          subject: q.subject ?? category,
+          order: idx,
+        };
+        store.put(record);
+      });
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error ?? new Error('Failed to write questions_bank'));
+    });
+  } catch {
+    // Fallback remains in localStorage if available
+  }
+}
+
+async function idbClearAllQuestions(): Promise<void> {
+  try {
+    const db = await openDatabase();
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(IDB_QUESTIONS_STORE, 'readwrite');
+      const store = tx.objectStore(IDB_QUESTIONS_STORE);
+      store.clear();
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+  } catch {
+    // Ignore
+  }
+}
+
 export function normalizeQuestions(rawList: unknown): Question[] {
   if (!Array.isArray(rawList) || rawList.length === 0) return DEFAULT_QUESTIONS;
-  return rawList.map((raw, idx) => {
-    const q = (raw || {}) as Partial<Question>;
-    const rawOptions = Array.isArray(q.options) ? q.options.slice(0, 4).map((o) => String(o ?? '')) : [];
-    const normalizedOptions = rawOptions.length >= 2 ? rawOptions : ['', ''];
-    const rawCorrect = Number(q.correctIndex);
-    const validCorrect =
-      Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect < normalizedOptions.length
-        ? rawCorrect
-        : 0;
-    return {
-      id: q.id || `q-${Date.now()}-${idx}`,
-      question: String(q.question || ''),
-      options: normalizedOptions,
-      correctIndex: validCorrect,
-      subject: q.subject ? String(q.subject) : undefined,
-      selectedForRound: q.selectedForRound !== false,
-    };
+  const parsed = parseQuestionBankPayload(rawList);
+  return parsed.questions.length > 0 ? parsed.questions : DEFAULT_QUESTIONS;
+}
+
+function isLegacySampleBank(questions: Question[]): boolean {
+  if (questions.length === 0 || questions.length > 15) return false;
+  return questions.every((q) => /^q-(1[0-2]|[1-9])$/.test(q.id));
+}
+
+export async function fetchOfficialCulturalQuestions(): Promise<Question[]> {
+  const response = await fetch(GAME_ASSETS.culturalQuestionsBank, {
+    cache: 'force-cache',
   });
+  if (!response.ok) {
+    throw new Error(`Failed to load cultural questions JSON (${response.status})`);
+  }
+  const payload = await response.json();
+  const parsed = parseQuestionBankPayload(payload);
+  if (parsed.questions.length === 0) {
+    throw new Error('Cultural questions JSON contained 0 valid questions');
+  }
+  return parsed.questions;
 }
 
 export function loadQuestions(): Question[] {
@@ -127,9 +206,9 @@ export function saveQuestions(questions: Question[]): void {
   try {
     localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(questions));
   } catch {
-    // Ignore
+    // Ignore localStorage quota limits; IndexedDB holds full bank
   }
-  void idbSet(QUESTIONS_STORAGE_KEY, questions);
+  void idbSaveAllQuestions(questions);
 }
 
 export function loadSettings(): GameSettings {
@@ -137,10 +216,15 @@ export function loadSettings(): GameSettings {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return DEFAULT_SETTINGS;
     const parsed = JSON.parse(raw);
-    return {
+    const merged: GameSettings = {
       ...DEFAULT_SETTINGS,
       ...parsed,
     };
+    if (merged.missionTitle === 'ملف الخزينة المفقودة') {
+      merged.missionTitle = DEFAULT_SETTINGS.missionTitle;
+      merged.caseStory = DEFAULT_SETTINGS.caseStory;
+    }
+    return merged;
   } catch {
     return DEFAULT_SETTINGS;
   }
@@ -176,58 +260,180 @@ export function saveMatchState(state: SavedMatchState): void {
   void idbSet(MATCH_STORAGE_KEY, state);
 }
 
+export function saveLastRoundIds(ids: string[]): void {
+  try {
+    localStorage.setItem(LAST_ROUND_IDS_KEY, JSON.stringify(ids));
+  } catch {
+    // Ignore
+  }
+  void idbSet(LAST_ROUND_IDS_KEY, ids);
+}
+
+export function loadLastRoundIds(): string[] {
+  try {
+    const raw = localStorage.getItem(LAST_ROUND_IDS_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.map(String) : [];
+  } catch {
+    return [];
+  }
+}
+
 export async function hydrateFromIndexedDB(): Promise<{
   questions: Question[] | null;
   settings: GameSettings | null;
   matchState: SavedMatchState | null;
+  lastRoundIds: string[];
   idbHealthy: boolean;
 }> {
   try {
-    // Verify IndexedDB read/write works
     await idbSet('__health_check__', Date.now());
-    const [q, s, m] = await Promise.all([
-      idbGet<Question[]>(QUESTIONS_STORAGE_KEY),
+    const [idbQuestions, idbSettings, idbMatch, seededFlag, idbLastRoundIds] = await Promise.all([
+      idbGetAllQuestions(),
       idbGet<GameSettings>(SETTINGS_STORAGE_KEY),
       idbGet<SavedMatchState>(MATCH_STORAGE_KEY),
+      idbGet<boolean>(CULTURAL_SEEDED_KEY),
+      idbGet<string[]>(LAST_ROUND_IDS_KEY),
     ]);
 
-    // Seed IndexedDB from localStorage if IDB is empty on first upgrade
-    if (!q) {
-      const localQ = loadQuestions();
-      await idbSet(QUESTIONS_STORAGE_KEY, localQ);
-    } else {
+    let finalQuestions = idbQuestions;
+    const localQuestions = loadQuestions();
+
+    const existingQuestions =
+      finalQuestions && finalQuestions.length > 0 ? finalQuestions : localQuestions;
+
+    const needsCulturalSeed =
+      !seededFlag &&
+      (existingQuestions.length === 0 || isLegacySampleBank(existingQuestions));
+
+    if (needsCulturalSeed || existingQuestions.length === 0) {
       try {
-        localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(q));
+        const official600 = await fetchOfficialCulturalQuestions();
+        finalQuestions = official600;
+        await idbSaveAllQuestions(official600);
+        await idbSet(CULTURAL_SEEDED_KEY, true);
+        try {
+          localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(official600));
+        } catch {
+          // Ignore quota limits
+        }
+      } catch {
+        // If JSON fetch fails, keep whatever exists in storage
+        if (!finalQuestions && localQuestions.length > 0) {
+          finalQuestions = localQuestions;
+          await idbSaveAllQuestions(localQuestions);
+        }
+      }
+    } else if (!finalQuestions && localQuestions.length > 0) {
+      finalQuestions = localQuestions;
+      await idbSaveAllQuestions(localQuestions);
+    } else if (finalQuestions && finalQuestions.length > 0) {
+      if (!seededFlag) {
+        // User has custom questions already; check if upgrading from legacy 12 + custom questions
+        const customOnly = finalQuestions.filter((q) => !/^q-(1[0-2]|[1-9])$/.test(q.id));
+        if (customOnly.length > 0 && customOnly.length < 50 && !finalQuestions.some((q) => q.id.startsWith('cq-'))) {
+          try {
+            const official600 = await fetchOfficialCulturalQuestions();
+            finalQuestions = [...customOnly, ...official600];
+            await idbSaveAllQuestions(finalQuestions);
+          } catch {
+            // Keep existing
+          }
+        }
+        await idbSet(CULTURAL_SEEDED_KEY, true);
+      }
+      try {
+        localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(finalQuestions));
       } catch {
         // Ignore
       }
     }
 
-    if (!s) {
-      const localS = loadSettings();
-      await idbSet(SETTINGS_STORAGE_KEY, localS);
+    let finalSettings = idbSettings ? { ...DEFAULT_SETTINGS, ...idbSettings } : null;
+    if (finalSettings && finalSettings.missionTitle === 'ملف الخزينة المفقودة') {
+      finalSettings = {
+        ...finalSettings,
+        missionTitle: DEFAULT_SETTINGS.missionTitle,
+        caseStory: DEFAULT_SETTINGS.caseStory,
+      };
+      await idbSet(SETTINGS_STORAGE_KEY, finalSettings);
+    }
+    if (!finalSettings) {
+      finalSettings = loadSettings();
+      await idbSet(SETTINGS_STORAGE_KEY, finalSettings);
     } else {
       try {
-        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(s));
+        localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(finalSettings));
       } catch {
         // Ignore
       }
     }
 
     return {
-      questions: q ? normalizeQuestions(q) : null,
-      settings: s ? { ...DEFAULT_SETTINGS, ...s } : null,
-      matchState: m ?? null,
+      questions: finalQuestions ? normalizeQuestions(finalQuestions) : null,
+      settings: finalSettings,
+      matchState: idbMatch ?? null,
+      lastRoundIds: Array.isArray(idbLastRoundIds) ? idbLastRoundIds : loadLastRoundIds(),
       idbHealthy: true,
     };
   } catch {
+    // Fallback when IndexedDB is unavailable: still attempt local JSON fetch
+    try {
+      const localQuestions = loadQuestions();
+      if (localQuestions.length === 0 || isLegacySampleBank(localQuestions)) {
+        const official600 = await fetchOfficialCulturalQuestions();
+        try {
+          localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(official600));
+        } catch {
+          // Ignore
+        }
+        return {
+          questions: official600,
+          settings: loadSettings(),
+          matchState: loadMatchState(),
+          lastRoundIds: loadLastRoundIds(),
+          idbHealthy: false,
+        };
+      }
+    } catch {
+      // Ignore
+    }
     return {
       questions: null,
       settings: null,
       matchState: null,
+      lastRoundIds: loadLastRoundIds(),
       idbHealthy: false,
     };
   }
+}
+
+export async function restoreOfficialCulturalBank(): Promise<{
+  questions: Question[];
+  settings: GameSettings;
+}> {
+  const official600 = await fetchOfficialCulturalQuestions();
+  await idbClearAllQuestions();
+  await idbSaveAllQuestions(official600);
+  await idbSet(CULTURAL_SEEDED_KEY, true);
+  await idbSet(SETTINGS_STORAGE_KEY, DEFAULT_SETTINGS);
+  await idbDelete(MATCH_STORAGE_KEY);
+  await idbDelete(LAST_ROUND_IDS_KEY);
+
+  try {
+    localStorage.setItem(QUESTIONS_STORAGE_KEY, JSON.stringify(official600));
+    localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(DEFAULT_SETTINGS));
+    localStorage.removeItem(MATCH_STORAGE_KEY);
+    localStorage.removeItem(LAST_ROUND_IDS_KEY);
+  } catch {
+    // Ignore
+  }
+
+  return {
+    questions: official600,
+    settings: DEFAULT_SETTINGS,
+  };
 }
 
 export async function checkIndexedDBHealth(): Promise<boolean> {
@@ -248,12 +454,16 @@ export function resetAllStorage(): { questions: Question[]; settings: GameSettin
     localStorage.removeItem(QUESTIONS_STORAGE_KEY);
     localStorage.removeItem(SETTINGS_STORAGE_KEY);
     localStorage.removeItem(MATCH_STORAGE_KEY);
+    localStorage.removeItem(LAST_ROUND_IDS_KEY);
   } catch {
     // Ignore
   }
+  void idbClearAllQuestions();
   void idbDelete(QUESTIONS_STORAGE_KEY);
   void idbDelete(SETTINGS_STORAGE_KEY);
   void idbDelete(MATCH_STORAGE_KEY);
+  void idbDelete(CULTURAL_SEEDED_KEY);
+  void idbDelete(LAST_ROUND_IDS_KEY);
   return {
     questions: DEFAULT_QUESTIONS,
     settings: DEFAULT_SETTINGS,

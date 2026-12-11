@@ -1,15 +1,19 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ArrowRight,
   Check,
   CheckSquare,
+  ChevronLeft,
+  ChevronRight,
   Download,
   Edit3,
   FileText,
+  Layers,
   Loader2,
   Plus,
   RotateCcw,
   Save,
+  Search,
   Square,
   Trash2,
   Upload,
@@ -17,26 +21,37 @@ import {
 } from 'lucide-react';
 import { GameSettings, Question } from '../../types/game';
 import { extractTextFromPdfFile, parseQuestionsFromText } from '../../utils/pdfQuestionParser';
+import {
+  ALL_CATEGORIES_KEY,
+  buildExportBankPayload,
+  CategorySummary,
+  CULTURAL_CATEGORIES,
+  getQuestionCategory,
+  parseQuestionBankPayload,
+} from '../../utils/questionBank';
 import { sfx } from '../../utils/sfx';
 import { PdfImportModal } from '../PdfImportModal';
 
 interface TeacherPanelStageProps {
   questions: Question[];
   settings: GameSettings;
+  categorySummaries: CategorySummary[];
   currentRedScore: number;
   currentBlueScore: number;
+  isBankLoading: boolean;
   onUpdateQuestions: (next: Question[]) => void;
   onUpdateSettings: (next: GameSettings) => void;
   onResetScores: () => void;
-  onResetDefaults: () => void;
+  onResetDefaults: () => Promise<void> | void;
   onBack: () => void;
 }
 
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
+const PAGE_SIZE = 25;
 
 interface QuestionFormState {
   id?: string;
-  subject: string;
+  category: string;
   question: string;
   options: string[];
   correctIndex: number;
@@ -46,8 +61,10 @@ interface QuestionFormState {
 export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
   questions,
   settings,
+  categorySummaries,
   currentRedScore,
   currentBlueScore,
+  isBankLoading,
   onUpdateQuestions,
   onUpdateSettings,
   onResetScores,
@@ -58,28 +75,90 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
   const [editingForm, setEditingForm] = useState<QuestionFormState | null>(null);
   const [statusMessage, setStatusMessage] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
   const [confirmResetDefaults, setConfirmResetDefaults] = useState(false);
+  const [isRestoringDefaults, setIsRestoringDefaults] = useState(false);
   const [isParsingPdf, setIsParsingPdf] = useState(false);
   const [pdfReviewData, setPdfReviewData] = useState<{
     fileName: string;
     rawText: string;
     parsedQuestions: Question[];
   } | null>(null);
+  const [pendingJsonImport, setPendingJsonImport] = useState<{
+    fileName: string;
+    questions: Question[];
+    settings?: Partial<GameSettings>;
+    missionTitle?: string;
+  } | null>(null);
+
+  // Category & Search Filtering + Pagination for smooth 600+ question browsing
+  const [browseCategory, setBrowseCategory] = useState<string>(
+    settings.selectedCategory || ALL_CATEGORIES_KEY
+  );
+  const [searchQuery, setSearchQuery] = useState('');
+  const [currentPage, setCurrentPage] = useState(1);
+
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const pdfInputRef = useRef<HTMLInputElement | null>(null);
 
-  const selectedCount = questions.filter((q) => q.selectedForRound !== false).length;
+  const activeCategoryPoolCount = useMemo(() => {
+    const activeCat = settings.selectedCategory || ALL_CATEGORIES_KEY;
+    if (activeCat === ALL_CATEGORIES_KEY) {
+      return questions.filter((q) => q.selectedForRound !== false).length;
+    }
+    return questions.filter(
+      (q) => getQuestionCategory(q) === activeCat && q.selectedForRound !== false
+    ).length;
+  }, [questions, settings.selectedCategory]);
+
+  const filteredQuestions = useMemo(() => {
+    const qLower = searchQuery.trim().toLowerCase();
+    return questions.filter((q) => {
+      const cat = getQuestionCategory(q);
+      if (browseCategory !== ALL_CATEGORIES_KEY && cat !== browseCategory) {
+        return false;
+      }
+      if (!qLower) return true;
+      if (q.question.toLowerCase().includes(qLower)) return true;
+      if (cat.toLowerCase().includes(qLower)) return true;
+      if (q.sourceId !== undefined && String(q.sourceId) === qLower) return true;
+      return q.options.some((opt) => opt.toLowerCase().includes(qLower));
+    });
+  }, [questions, browseCategory, searchQuery]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredQuestions.length / PAGE_SIZE));
+  const safePage = Math.min(currentPage, totalPages);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [browseCategory, searchQuery]);
+
+  const pagedQuestions = useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE;
+    return filteredQuestions.slice(start, start + PAGE_SIZE);
+  }, [filteredQuestions, safePage]);
+
+  const selectedTotalCount = useMemo(
+    () => questions.filter((q) => q.selectedForRound !== false).length,
+    [questions]
+  );
 
   const notify = (type: 'success' | 'error', text: string) => {
     setStatusMessage({ type, text });
     window.setTimeout(() => {
       setStatusMessage((prev) => (prev?.text === text ? null : prev));
-    }, 4000);
+    }, 4500);
   };
 
   const handleOpenNew = () => {
     sfx.playClick();
+    const initialCat =
+      browseCategory !== ALL_CATEGORIES_KEY
+        ? browseCategory
+        : settings.selectedCategory && settings.selectedCategory !== ALL_CATEGORIES_KEY
+          ? settings.selectedCategory
+          : CULTURAL_CATEGORIES[0];
+
     setEditingForm({
-      subject: 'معرفة عامة',
+      category: initialCat,
       question: '',
       options: Array.from({ length: defaultOptionCount }, () => ''),
       correctIndex: 0,
@@ -93,7 +172,7 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
     const validOptions = clampedOptions.length >= 2 ? clampedOptions : ['', ''];
     setEditingForm({
       id: q.id,
-      subject: q.subject || '',
+      category: q.category || q.subject || CULTURAL_CATEGORIES[0],
       question: q.question,
       options: [...validOptions],
       correctIndex: q.correctIndex < validOptions.length ? q.correctIndex : 0,
@@ -125,13 +204,15 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
       return;
     }
 
+    const cleanCategory = editingForm.category.trim() || CULTURAL_CATEGORIES[5];
     sfx.playCorrect();
     if (editingForm.id) {
       const updated = questions.map((q) =>
         q.id === editingForm.id
           ? {
               ...q,
-              subject: editingForm.subject.trim() || undefined,
+              category: cleanCategory,
+              subject: cleanCategory,
               question: editingForm.question.trim(),
               options: editingForm.options.map((o) => o.trim()),
               correctIndex: editingForm.correctIndex,
@@ -140,18 +221,19 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
           : q
       );
       onUpdateQuestions(updated);
-      notify('success', 'تم تحديث السؤال بنجاح.');
+      notify('success', 'تم تحديث السؤال وحفظه في IndexedDB بنجاح.');
     } else {
       const created: Question = {
         id: `q-${Date.now()}`,
-        subject: editingForm.subject.trim() || undefined,
+        category: cleanCategory,
+        subject: cleanCategory,
         question: editingForm.question.trim(),
         options: editingForm.options.map((o) => o.trim()),
         correctIndex: editingForm.correctIndex,
         selectedForRound: editingForm.selectedForRound,
       };
       onUpdateQuestions([created, ...questions]);
-      notify('success', 'تمت إضافة السؤال الجديد بنجاح.');
+      notify('success', 'تمت إضافة السؤال الجديد إلى بنك الأسئلة المحلي بنجاح.');
     }
     setEditingForm(null);
   };
@@ -159,7 +241,7 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
   const handleDeleteQuestion = (id: string) => {
     sfx.playClick();
     onUpdateQuestions(questions.filter((q) => q.id !== id));
-    notify('success', 'تم حذف السؤال.');
+    notify('success', 'تم حذف السؤال من البنك.');
   };
 
   const handleToggleRoundSelection = (id: string) => {
@@ -171,34 +253,36 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
     );
   };
 
-  const handleSelectAll = (selectAll: boolean) => {
+  const handleSelectVisible = (selectAll: boolean) => {
     sfx.playClick();
-    onUpdateQuestions(questions.map((q) => ({ ...q, selectedForRound: selectAll })));
+    const visibleIds = new Set(filteredQuestions.map((q) => q.id));
+    onUpdateQuestions(
+      questions.map((q) => (visibleIds.has(q.id) ? { ...q, selectedForRound: selectAll } : q))
+    );
+    notify(
+      'success',
+      selectAll
+        ? `تم تفعيل ${visibleIds.size} سؤالاً ضمن الأسئلة الظاهرة.`
+        : `تم إلغاء تحديد ${visibleIds.size} سؤالاً ضمن الأسئلة الظاهرة.`
+    );
   };
 
   const handleExportJson = () => {
     sfx.playClick();
-    const payload = {
-      backupVersion: 2,
-      exportedAt: new Date().toISOString(),
-      missionTitle: settings.missionTitle,
-      settings,
-      scores: {
-        redScore: currentRedScore,
-        blueScore: currentBlueScore,
-      },
-      questions,
-    };
+    const payload = buildExportBankPayload(questions, settings, {
+      redScore: currentRedScore,
+      blueScore: currentBlueScore,
+    });
     const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
     const url = URL.createObjectURL(blob);
     const a = document.createElement('a');
     a.href = url;
-    a.download = 'smart-detective-backup.json';
+    a.download = `smart-detective-bank-${questions.length}.json`;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
     URL.revokeObjectURL(url);
-    notify('success', 'تم تصدير النسخة الاحتياطية الكاملة (الأسئلة والإعدادات) بصيغة JSON.');
+    notify('success', `تم تصدير بنك الأسئلة (${questions.length} سؤالاً) والإعدادات بصيغة JSON.`);
   };
 
   const handleImportJson = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -208,53 +292,27 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
     reader.onload = () => {
       try {
         const parsed = JSON.parse(String(reader.result));
-        const rawList = Array.isArray(parsed) ? parsed : parsed?.questions;
-        if (!Array.isArray(rawList) || rawList.length === 0) {
-          notify('error', 'ملف JSON لا يحتوي على مصفوفة أسئلة صالحة.');
-          return;
-        }
-        const imported: Question[] = rawList
-          .filter(
-            (item) =>
-              item &&
-              item.question &&
-              Array.isArray(item.options) &&
-              item.options.length >= 2 &&
-              item.options.length <= 4
-          )
-          .map((item, idx) => {
-            const opts = item.options.slice(0, 4).map((o: unknown) => String(o));
-            const rawCorrect = Number(item.correctIndex);
-            const validCorrect =
-              Number.isInteger(rawCorrect) && rawCorrect >= 0 && rawCorrect < opts.length
-                ? rawCorrect
-                : 0;
-            return {
-              id: String(item.id || `imp-${Date.now()}-${idx}`),
-              subject: item.subject ? String(item.subject) : undefined,
-              question: String(item.question),
-              options: opts,
-              correctIndex: validCorrect,
-              selectedForRound: item.selectedForRound !== false,
-            };
-          });
+        const { questions: imported } = parseQuestionBankPayload(parsed);
 
         if (imported.length === 0) {
-          notify('error', 'لم يتم العثور على أسئلة مطابقة للصيغة المطلوبة (سؤال + 2 إلى 4 اختيارات).');
+          notify('error', 'لم يتم العثور على أسئلة صالحة في ملف JSON (تأكد من وجود السؤال و2 إلى 4 اختيارات).');
           return;
         }
 
-        onUpdateQuestions(imported);
-        if (parsed?.settings && typeof parsed.settings === 'object') {
-          onUpdateSettings({
-            ...settings,
-            ...parsed.settings,
-          });
-        } else if (parsed?.missionTitle && typeof parsed.missionTitle === 'string') {
-          onUpdateSettings({ ...settings, missionTitle: parsed.missionTitle });
-        }
-        sfx.playCorrect();
-        notify('success', `تم استيراد ${imported.length} سؤالاً والنسخة الاحتياطية بنجاح.`);
+        const obj =
+          parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+            ? (parsed as Record<string, unknown>)
+            : null;
+
+        setPendingJsonImport({
+          fileName: file.name,
+          questions: imported,
+          settings:
+            obj?.settings && typeof obj.settings === 'object'
+              ? (obj.settings as Partial<GameSettings>)
+              : undefined,
+          missionTitle: typeof obj?.missionTitle === 'string' ? obj.missionTitle : undefined,
+        });
       } catch {
         notify('error', 'تعذر قراءة الملف. تأكد من صحة تنسيق JSON.');
       } finally {
@@ -262,6 +320,35 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
       }
     };
     reader.readAsText(file);
+  };
+
+  const applyPendingJsonImport = (mode: 'merge' | 'replace') => {
+    if (!pendingJsonImport) return;
+    sfx.playCorrect();
+    if (mode === 'replace') {
+      onUpdateQuestions(pendingJsonImport.questions);
+      if (pendingJsonImport.settings) {
+        onUpdateSettings({ ...settings, ...pendingJsonImport.settings });
+      } else if (pendingJsonImport.missionTitle) {
+        onUpdateSettings({ ...settings, missionTitle: pendingJsonImport.missionTitle });
+      }
+      notify('success', `تم استبدال بنك الأسئلة بـ ${pendingJsonImport.questions.length} سؤالاً من ملف JSON.`);
+    } else {
+      const existingTexts = new Set(questions.map((q) => q.question.trim()));
+      const existingIds = new Set(questions.map((q) => q.id));
+      const newOnes = pendingJsonImport.questions
+        .filter((q) => !existingTexts.has(q.question.trim()))
+        .map((q, idx) => ({
+          ...q,
+          id: existingIds.has(q.id) ? `${q.id}-imp-${Date.now()}-${idx}` : q.id,
+        }));
+      onUpdateQuestions([...newOnes, ...questions]);
+      notify(
+        'success',
+        `تمت إضافة ${newOnes.length} سؤالاً جديداً (وتجاهل ${pendingJsonImport.questions.length - newOnes.length} مكرراً).`
+      );
+    }
+    setPendingJsonImport(null);
   };
 
   const handleImportPdf = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -284,6 +371,19 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
       if (pdfInputRef.current) pdfInputRef.current.value = '';
     }
   };
+
+  const knownCategories = useMemo(() => {
+    const set = new Set<string>([...CULTURAL_CATEGORIES]);
+    categorySummaries.forEach((c) => {
+      if (c.total > 0) set.add(c.name);
+    });
+    return Array.from(set);
+  }, [categorySummaries]);
+
+  const isCustomEditingCategory =
+    editingForm !== null &&
+    editingForm.category.trim() !== '' &&
+    !knownCategories.includes(editingForm.category.trim());
 
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col overflow-x-hidden">
@@ -308,7 +408,7 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
               لوحة تحكم المعلم · Teacher Control Panel
             </h1>
             <p className="text-xs md:text-sm text-white/70">
-              إدارة الأسئلة والفرق وإعدادات الجولة (تحفظ تلقائياً دون إنترنت)
+              بنك الأسئلة المحلي (IndexedDB) — يعمل بالكامل دون إنترنت
             </p>
           </div>
         </div>
@@ -417,6 +517,35 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
               />
             </div>
 
+            {/* Active Round Category Selector */}
+            <div className="space-y-2">
+              <label className="flex items-center gap-1.5 text-sm font-bold text-white/85">
+                <Layers className="w-4 h-4 text-[#F5C451]" />
+                <span>التصنيف المعتمد للجولة</span>
+              </label>
+              <select
+                value={settings.selectedCategory || ALL_CATEGORIES_KEY}
+                onChange={(e) => {
+                  sfx.playClick();
+                  const nextCat = e.target.value;
+                  onUpdateSettings({ ...settings, selectedCategory: nextCat });
+                  setBrowseCategory(nextCat);
+                }}
+                className="w-full px-3.5 py-2.5 rounded-xl bg-[#10172A] border border-[#F5C451]/50 focus:border-[#F5C451] focus:outline-none text-white font-bold text-sm cursor-pointer"
+              >
+                <option value={ALL_CATEGORIES_KEY}>
+                  جميع التصنيفات ({questions.length} سؤال)
+                </option>
+                {categorySummaries
+                  .filter((c) => c.total > 0)
+                  .map((cat) => (
+                    <option key={cat.name} value={cat.name}>
+                      {cat.name} ({cat.total} سؤال)
+                    </option>
+                  ))}
+              </select>
+            </div>
+
             <div className="space-y-2">
               <label className="block text-sm font-bold text-white/85">
                 عدد الأسئلة في الجولة
@@ -425,7 +554,7 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
               <input
                 type="number"
                 min={1}
-                max={Math.max(1, selectedCount || questions.length)}
+                max={Math.max(1, activeCategoryPoolCount || questions.length)}
                 value={settings.questionCount}
                 onChange={(e) => {
                   const val = Math.max(1, Number(e.target.value) || 1);
@@ -434,7 +563,7 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
                 className="w-full px-3.5 py-2.5 rounded-xl bg-[#10172A] border border-white/20 focus:border-[#F5C451] focus:outline-none text-white font-bold tabular-nums"
               />
               <p className="text-xs text-white/60 tabular-nums">
-                الأسئلة المحددة للجولة حالياً: {selectedCount} من أصل {questions.length}
+                الأسئلة المتاحة في التصنيف المختار: {activeCategoryPoolCount} · إجمالي البنك المحدد: {selectedTotalCount} من {questions.length}
               </p>
             </div>
 
@@ -511,23 +640,35 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
                 onClick={() => setConfirmResetDefaults(true)}
                 className="w-full flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-white/5 hover:bg-[#EF4444]/20 border border-white/15 hover:border-[#EF4444]/50 text-white/80 text-xs font-bold cursor-pointer transition-colors"
               >
-                <span>استعادة الأسئلة والإعدادات الافتراضية</span>
+                <span>استعادة بنك الـ600 سؤال الأصلي والإعدادات</span>
               </button>
             ) : (
               <div className="p-3 rounded-xl bg-[#7F1D1D]/60 border border-[#EF4444] space-y-2 text-center">
-                <p className="text-xs font-bold text-white">هل تريد استعادة الأسئلة التجريبية الافتراضية؟</p>
+                <p className="text-xs font-bold text-white">
+                  هل تريد استعادة جميع الأسئلة الثقافية الـ600 الأصلية؟
+                </p>
                 <div className="flex items-center justify-center gap-2">
                   <button
                     type="button"
-                    onClick={() => {
+                    disabled={isRestoringDefaults}
+                    onClick={async () => {
                       sfx.playClick();
-                      onResetDefaults();
-                      setConfirmResetDefaults(false);
-                      notify('success', 'تمت استعادة الأسئلة الافتراضية.');
+                      setIsRestoringDefaults(true);
+                      try {
+                        await onResetDefaults();
+                        setBrowseCategory(ALL_CATEGORIES_KEY);
+                        setSearchQuery('');
+                        notify('success', 'تمت استعادة بنك الـ600 سؤال الأصلي بنجاح.');
+                      } catch {
+                        notify('error', 'تعذرت استعادة البنك من الملف المحلي.');
+                      } finally {
+                        setIsRestoringDefaults(false);
+                        setConfirmResetDefaults(false);
+                      }
                     }}
-                    className="px-3 py-1.5 rounded-lg bg-[#EF4444] text-white text-xs font-bold cursor-pointer"
+                    className="px-3 py-1.5 rounded-lg bg-[#EF4444] text-white text-xs font-bold cursor-pointer disabled:opacity-60"
                   >
-                    نعم، استعادة
+                    {isRestoringDefaults ? 'جارٍ الاستعادة...' : 'نعم، استعادة'}
                   </button>
                   <button
                     type="button"
@@ -542,50 +683,182 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
           </section>
         </aside>
 
-        {/* Right Column: Questions Bank CRUD */}
+        {/* Right Column: Categories + Search + Paginated Questions Bank */}
         <section className="lg:col-span-8 space-y-4">
-          <div className="game-panel rounded-2xl p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h2 className="text-lg font-black text-white">
-                بنك الأسئلة ({questions.length})
-              </h2>
-              <p className="text-xs text-white/65">
-                حدد الأسئلة التي ستظهر في الجولة باستخدام مربع الاختيار بجانب كل سؤال
-              </p>
+          {/* Categories Summary & Filter Grid */}
+          <div className="game-panel rounded-2xl p-4 space-y-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Layers className="w-5 h-5 text-[#F5C451]" />
+                <h2 className="text-lg font-black text-white">
+                  تصنيفات بنك الأسئلة ({questions.length} سؤال)
+                </h2>
+              </div>
+
+              {browseCategory !== (settings.selectedCategory || ALL_CATEGORIES_KEY) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.playClick();
+                    onUpdateSettings({ ...settings, selectedCategory: browseCategory });
+                    notify(
+                      'success',
+                      browseCategory === ALL_CATEGORIES_KEY
+                        ? 'تم اعتماد جميع التصنيفات للجولة القادمة.'
+                        : `تم اعتماد تصنيف «${browseCategory}» للجولة القادمة.`
+                    );
+                  }}
+                  className="px-3.5 py-1.5 rounded-xl bg-[#F5C451] text-[#10172A] text-xs font-black cursor-pointer hover:brightness-105"
+                >
+                  تعيين المعروض كتخصيص للجولة
+                </button>
+              )}
             </div>
-            <div className="flex items-center gap-2">
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
               <button
                 type="button"
-                onClick={() => handleSelectAll(true)}
-                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
+                onClick={() => {
+                  sfx.playClick();
+                  setBrowseCategory(ALL_CATEGORIES_KEY);
+                }}
+                className={`px-3 py-2.5 rounded-xl border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                  browseCategory === ALL_CATEGORIES_KEY
+                    ? 'bg-[#F5C451]/15 border-[#F5C451] text-white shadow'
+                    : 'bg-[#10172A]/80 border-white/10 text-white/75 hover:border-white/30'
+                }`}
               >
-                تحديد الكل
+                <span className="text-xs font-black truncate">جميع التصنيفات</span>
+                <span className="text-xs font-black px-2 py-0.5 rounded-lg bg-[#F5C451] text-[#10172A] tabular-nums shrink-0">
+                  {questions.length}
+                </span>
               </button>
-              <button
-                type="button"
-                onClick={() => handleSelectAll(false)}
-                className="px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-bold text-white/80 cursor-pointer"
-              >
-                إلغاء تحديد الكل
-              </button>
+
+              {categorySummaries.map((cat) => {
+                const isActive = browseCategory === cat.name;
+                return (
+                  <button
+                    key={cat.name}
+                    type="button"
+                    onClick={() => {
+                      sfx.playClick();
+                      setBrowseCategory(cat.name);
+                    }}
+                    className={`px-3 py-2.5 rounded-xl border text-right transition-all cursor-pointer flex items-center justify-between gap-2 ${
+                      isActive
+                        ? 'bg-[#673AB7]/45 border-[#F5C451] text-white shadow'
+                        : 'bg-[#10172A]/80 border-white/10 text-white/75 hover:border-white/30'
+                    }`}
+                  >
+                    <span className="text-xs font-bold truncate">{cat.name}</span>
+                    <span
+                      className={`text-xs font-black px-2 py-0.5 rounded-lg tabular-nums shrink-0 ${
+                        isActive ? 'bg-[#F5C451] text-[#10172A]' : 'bg-white/10 text-[#F5C451]'
+                      }`}
+                    >
+                      {cat.total}
+                    </span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <div className="space-y-3">
-            {questions.length === 0 ? (
-              <div className="game-panel rounded-2xl p-10 text-center space-y-3">
-                <p className="text-lg font-bold text-white/80">لا توجد أسئلة حالياً في البنك.</p>
+          {/* Search & Bulk Selection Bar */}
+          <div className="game-panel rounded-2xl p-4 space-y-3">
+            <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3">
+              <div className="relative flex-1">
+                <Search className="w-4 h-4 text-[#F5C451] absolute right-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="ابحث عن سؤال، إجابة، تصنيف، أو رقم السؤال..."
+                  className="w-full pr-10 pl-9 py-2.5 rounded-xl bg-[#10172A] border border-white/20 focus:border-[#F5C451] focus:outline-none text-white text-sm font-bold"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-white/50 hover:text-white cursor-pointer"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={handleOpenNew}
-                  className="game-btn-gold px-6 py-3 rounded-xl font-black text-sm cursor-pointer"
+                  onClick={() => handleSelectVisible(true)}
+                  className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
                 >
-                  إضافة أول سؤال
+                  تحديد الظاهر ({filteredQuestions.length})
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleSelectVisible(false)}
+                  className="px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white/80 cursor-pointer"
+                >
+                  إلغاء الظاهر
                 </button>
               </div>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-white/65 tabular-nums">
+              <span>
+                النتائج المطابقة: <strong className="text-[#F5C451]">{filteredQuestions.length}</strong> سؤال
+                {browseCategory !== ALL_CATEGORIES_KEY ? ` في «${browseCategory}»` : ''}
+              </span>
+              {totalPages > 1 && (
+                <span>
+                  عرض {(safePage - 1) * PAGE_SIZE + 1} –{' '}
+                  {Math.min(safePage * PAGE_SIZE, filteredQuestions.length)} من {filteredQuestions.length}
+                </span>
+              )}
+            </div>
+          </div>
+
+          {/* Questions List */}
+          <div className="space-y-3">
+            {isBankLoading && questions.length === 0 ? (
+              <div className="game-panel rounded-2xl p-10 text-center flex flex-col items-center gap-3">
+                <Loader2 className="w-8 h-8 animate-spin text-[#F5C451]" />
+                <p className="text-base font-bold text-white/85">جارٍ تحميل الـ600 سؤال من الذاكرة المحلية...</p>
+              </div>
+            ) : filteredQuestions.length === 0 ? (
+              <div className="game-panel rounded-2xl p-10 text-center space-y-3">
+                <p className="text-lg font-bold text-white/80">
+                  {questions.length === 0
+                    ? 'لا توجد أسئلة حالياً في البنك.'
+                    : 'لا توجد أسئلة مطابقة لخيارات البحث أو التصنيف المحدد.'}
+                </p>
+                {questions.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleOpenNew}
+                    className="game-btn-gold px-6 py-3 rounded-xl font-black text-sm cursor-pointer"
+                  >
+                    إضافة أول سؤال
+                  </button>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setBrowseCategory(ALL_CATEGORIES_KEY);
+                      setSearchQuery('');
+                    }}
+                    className="px-5 py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-white font-bold text-sm cursor-pointer"
+                  >
+                    عرض جميع الأسئلة
+                  </button>
+                )}
+              </div>
             ) : (
-              questions.map((q, idx) => {
+              pagedQuestions.map((q, pageIdx) => {
                 const isSelected = q.selectedForRound !== false;
+                const displayNumber = q.sourceId ?? (safePage - 1) * PAGE_SIZE + pageIdx + 1;
+                const catName = getQuestionCategory(q);
                 return (
                   <div
                     key={q.id}
@@ -612,13 +885,11 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
 
                         <div className="space-y-2 flex-1">
                           <div className="flex flex-wrap items-center gap-2 text-xs font-bold text-white/60 tabular-nums">
-                            <span className="text-[#F5C451]">سؤال #{idx + 1}</span>
-                            {q.subject && (
-                              <>
-                                <span>·</span>
-                                <span>{q.subject}</span>
-                              </>
-                            )}
+                            <span className="text-[#F5C451]">سؤال #{displayNumber}</span>
+                            <span>·</span>
+                            <span className="px-2 py-0.5 rounded-md bg-[#673AB7]/45 text-white/90">
+                              {catName}
+                            </span>
                             <span>·</span>
                             <span>{isSelected ? 'مفعّل في الجولة' : 'غير محدد للجولة'}</span>
                           </div>
@@ -675,6 +946,41 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
               })
             )}
           </div>
+
+          {/* Pagination Controls */}
+          {totalPages > 1 && (
+            <div className="game-panel rounded-2xl px-4 py-3 flex items-center justify-between gap-3">
+              <button
+                type="button"
+                disabled={safePage <= 1}
+                onClick={() => {
+                  sfx.playClick();
+                  setCurrentPage((p) => Math.max(1, p - 1));
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 text-sm font-bold text-white cursor-pointer disabled:cursor-default"
+              >
+                <ChevronRight className="w-4 h-4 text-[#F5C451]" />
+                <span>الصفحة السابقة</span>
+              </button>
+
+              <span className="text-sm font-black text-white tabular-nums">
+                صفحة <span className="text-[#F5C451]">{safePage}</span> من {totalPages}
+              </span>
+
+              <button
+                type="button"
+                disabled={safePage >= totalPages}
+                onClick={() => {
+                  sfx.playClick();
+                  setCurrentPage((p) => Math.min(totalPages, p + 1));
+                }}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 text-sm font-bold text-white cursor-pointer disabled:cursor-default"
+              >
+                <span>الصفحة التالية</span>
+                <ChevronLeft className="w-4 h-4 text-[#F5C451]" />
+              </button>
+            </div>
+          )}
         </section>
       </main>
 
@@ -699,14 +1005,35 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
             </div>
 
             <div className="space-y-2">
-              <label className="block text-sm font-bold text-white/85">المجال / المادة (اختياري)</label>
-              <input
-                type="text"
-                value={editingForm.subject}
-                onChange={(e) => setEditingForm({ ...editingForm, subject: e.target.value })}
-                placeholder="مثال: العلوم، الرياضيات، التاريخ..."
-                className="w-full px-4 py-2.5 rounded-xl bg-[#10172A] border border-white/20 focus:border-[#F5C451] focus:outline-none text-white font-bold"
-              />
+              <label className="block text-sm font-bold text-white/85">التصنيف / المجال</label>
+              <select
+                value={isCustomEditingCategory ? '__CUSTOM__' : editingForm.category}
+                onChange={(e) => {
+                  const val = e.target.value;
+                  setEditingForm({
+                    ...editingForm,
+                    category: val === '__CUSTOM__' ? '' : val,
+                  });
+                }}
+                className="w-full px-4 py-2.5 rounded-xl bg-[#10172A] border border-white/20 focus:border-[#F5C451] focus:outline-none text-white font-bold cursor-pointer"
+              >
+                {knownCategories.map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+                <option value="__CUSTOM__">+ تصنيف مخصص جديد</option>
+              </select>
+
+              {(isCustomEditingCategory || editingForm.category === '') && (
+                <input
+                  type="text"
+                  value={editingForm.category}
+                  onChange={(e) => setEditingForm({ ...editingForm, category: e.target.value })}
+                  placeholder="اكتب اسم التصنيف المخصص..."
+                  className="w-full px-4 py-2.5 rounded-xl bg-[#10172A] border border-[#F5C451]/60 focus:border-[#F5C451] focus:outline-none text-white font-bold"
+                />
+              )}
             </div>
 
             <div className="space-y-2">
@@ -804,6 +1131,46 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
               </button>
             </div>
           </form>
+        </div>
+      )}
+
+      {/* JSON Import Mode Confirmation Modal */}
+      {pendingJsonImport && (
+        <div className="fixed inset-0 z-50 bg-black/75 backdrop-blur-sm flex items-center justify-center p-4">
+          <div className="game-panel rounded-3xl max-w-lg w-full p-6 space-y-4">
+            <div className="flex items-center justify-between border-b border-white/10 pb-3">
+              <h3 className="text-lg font-black text-[#F5C451]">استيراد ملف JSON</h3>
+              <button
+                type="button"
+                onClick={() => setPendingJsonImport(null)}
+                className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <p className="text-sm text-white/90 font-bold leading-relaxed">
+              تمت قراءة <span className="text-[#F5C451]">{pendingJsonImport.questions.length}</span> سؤالاً صالحاً من الملف{' '}
+              <span className="text-[#34D399]">{pendingJsonImport.fileName}</span>. كيف تريد إضافتها؟
+            </p>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-2">
+              <button
+                type="button"
+                onClick={() => applyPendingJsonImport('merge')}
+                className="game-btn-gold px-4 py-3 rounded-xl font-black text-sm cursor-pointer"
+              >
+                دمج مع البنك الحالي (دون تكرار)
+              </button>
+              <button
+                type="button"
+                onClick={() => applyPendingJsonImport('replace')}
+                className="px-4 py-3 rounded-xl bg-[#673AB7] hover:bg-[#7E57C2] text-white font-black text-sm cursor-pointer"
+              >
+                استبدال البنك الحالي بالكامل
+              </button>
+            </div>
+          </div>
         </div>
       )}
 

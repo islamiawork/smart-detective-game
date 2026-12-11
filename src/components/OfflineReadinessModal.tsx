@@ -35,17 +35,68 @@ const REQUIRED_ASSETS: Array<{ label: string; url: string }> = [
   { label: 'ملف تعريف التطبيق (manifest.json)', url: '/manifest.json' },
   { label: 'فيديو المقدمة السينمائية (MP4)', url: GAME_ASSETS.introVideo },
   { label: 'صورة غلاف غرفة التحقيق', url: GAME_ASSETS.heroCover },
+  { label: 'مسرح سرقة الجوهرة الملكية', url: GAME_ASSETS.crimeScene },
   { label: 'شخصية المحقق الرئيسي', url: GAME_ASSETS.leadDetective },
   { label: 'شخصية المستشار والخبير', url: GAME_ASSETS.assistant },
   { label: 'شخصية المتهم الغامض', url: GAME_ASSETS.suspect },
   { label: 'صورة الفريق الأحمر', url: GAME_ASSETS.redTeam },
   { label: 'صورة الفريق الأزرق', url: GAME_ASSETS.blueTeam },
+  { label: 'المشتبه به 1: حارس المتحف', url: GAME_ASSETS.suspectGuard },
+  { label: 'المشتبه به 2: رجل الأعمال', url: GAME_ASSETS.suspectBusinessman },
+  { label: 'المشتبه به 3: أمين المتحف', url: GAME_ASSETS.suspectCurator },
+  { label: 'المشتبه به 4: عالم الآثار', url: GAME_ASSETS.suspectArchaeologist },
+  { label: 'أدلة القضية الفردية (الدليل 1)', url: GAME_ASSETS.evidence01 },
+  { label: 'أدلة القضية الفردية (الدليل 2)', url: GAME_ASSETS.evidence02 },
+  { label: 'أدلة القضية الفردية (الدليل 3)', url: GAME_ASSETS.evidence03 },
+  { label: 'أدلة القضية الفردية (الدليل 4)', url: GAME_ASSETS.evidence04 },
+  { label: 'أدلة القضية الفردية (الدليل 5)', url: GAME_ASSETS.evidence05 },
+  { label: 'دليل الكشف النهائي (الدليل 6)', url: GAME_ASSETS.evidence06 },
+  { label: 'لوحة ملخص الاستجوابات', url: GAME_ASSETS.interrogationSummary },
+  { label: 'شاشة كشف الحقيقة النهائية', url: GAME_ASSETS.finalRevealBoard },
+  { label: 'ملف مواصفات القضية (case-01 JSON)', url: GAME_ASSETS.case01Spec },
+  { label: 'بنك الأسئلة الثقافي (600 سؤال JSON)', url: GAME_ASSETS.culturalQuestionsBank },
   { label: 'أيقونات التطبيق (192px & 512px)', url: '/pwa-512x512.png' },
   { label: 'أيقونة التثبيت المصغرة (192px)', url: '/pwa-192x192.png' },
   { label: 'أيقونة الآيباد (Apple Touch Icon)', url: '/apple-touch-icon.png' },
+  { label: 'القضية 2: مبنى مركز الأبحاث', url: GAME_ASSETS.case02ResearchCenter },
+  { label: 'القضية 2: غرفة الخزنة السرية', url: GAME_ASSETS.case02VaultRoom },
+  { label: 'القضية 2: غرفة التحكم والأنظمة', url: GAME_ASSETS.case02ControlRoom },
+  { label: 'القضية 2: مكتب المستثمر', url: GAME_ASSETS.case02FouadOffice },
+  { label: 'القضية 2: مكتب المؤسس د. نادر', url: GAME_ASSETS.case02NaderOffice },
+  { label: 'القضية 2: د. سامر الكيلاني', url: GAME_ASSETS.case02Samer },
+  { label: 'القضية 2: يوسف مراد', url: GAME_ASSETS.case02Yousef },
+  { label: 'القضية 2: فؤاد الراشد', url: GAME_ASSETS.case02Fouad },
+  { label: 'القضية 2: آدم منصور', url: GAME_ASSETS.case02Adam },
+  { label: 'القضية 2: د. نادر السالمي', url: GAME_ASSETS.case02Nader },
+  { label: 'القضية 2: الدليل 1 (الكأس المكسور)', url: GAME_ASSETS.case02Evidence01 },
+  { label: 'القضية 2: الدليل 2 (الورقة الممزقة)', url: GAME_ASSETS.case02Evidence02 },
+  { label: 'القضية 2: الدليل 3 (الساعة المتوقفة)', url: GAME_ASSETS.case02Evidence03 },
+  { label: 'القضية 2: الدليل 4 (التسجيل الصوتي)', url: GAME_ASSETS.case02Evidence04 },
+  { label: 'القضية 2: الدليل 5 (قطعة الشطرنج)', url: GAME_ASSETS.case02Evidence05 },
+  { label: 'القضية 2: الدليل 6 (الدعوة المعدلة)', url: GAME_ASSETS.case02Evidence06 },
+  { label: 'القضية 2: الدليل 7 (الرسم الهندسي)', url: GAME_ASSETS.case02Evidence07 },
 ];
 
 const MEDIA_CACHE_NAME = 'smart-detective-media-v1';
+
+async function measureResponseBytes(response: Response): Promise<number> {
+  const headerLen = Number(response.headers.get('content-length') || 0);
+  if (headerLen > 0) return headerLen;
+
+  const reader = response.clone().body?.getReader();
+  if (!reader) return 0;
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value?.byteLength ?? 0;
+    }
+  } catch {
+    return 0;
+  }
+  return total;
+}
 
 function formatBytes(bytes: number): string {
   if (!bytes || bytes <= 0) return 'محفوظ';
@@ -65,6 +116,7 @@ export const OfflineReadinessModal: React.FC<OfflineReadinessModalProps> = ({
   const [isTesting, setIsTesting] = useState(false);
   const [swActive, setSwActive] = useState<boolean>(false);
   const [idbHealthy, setIdbHealthy] = useState<boolean>(false);
+  const [videoRangeReady, setVideoRangeReady] = useState<boolean>(false);
   const [assetResults, setAssetResults] = useState<AssetCheckResult[]>([]);
   const [hasRunTest, setHasRunTest] = useState(false);
 
@@ -97,11 +149,11 @@ export const OfflineReadinessModal: React.FC<OfflineReadinessModalProps> = ({
           }
         }
 
-        // If missing and user is online + requested warm-up, fetch full file into Cache Storage
+        // If missing and user is online + requested warm-up, fetch full 200 OK file into unified Cache Storage
         if (!matchedResponse && warmMissingIfOnline && navigator.onLine && mediaCache) {
           try {
-            const fetched = await fetch(item.url, { cache: 'reload' });
-            if (fetched.ok) {
+            const fetched = await fetch(new Request(item.url, { cache: 'reload' }));
+            if (fetched.ok && fetched.status === 200) {
               await mediaCache.put(item.url, fetched.clone());
               matchedResponse = fetched;
             }
@@ -112,19 +164,10 @@ export const OfflineReadinessModal: React.FC<OfflineReadinessModalProps> = ({
 
         let sizeLabel = 'غير مخزن';
         let cached = false;
-        if (matchedResponse) {
+        if (matchedResponse && matchedResponse.status === 200) {
           cached = true;
-          const headerLen = Number(matchedResponse.headers.get('content-length') || 0);
-          if (headerLen > 0) {
-            sizeLabel = formatBytes(headerLen);
-          } else {
-            try {
-              const blob = await matchedResponse.clone().blob();
-              sizeLabel = formatBytes(blob.size);
-            } catch {
-              sizeLabel = 'مخزن';
-            }
-          }
+          const bytes = await measureResponseBytes(matchedResponse);
+          sizeLabel = formatBytes(bytes);
         }
 
         results.push({
@@ -134,6 +177,18 @@ export const OfflineReadinessModal: React.FC<OfflineReadinessModalProps> = ({
           sizeLabel,
         });
       }
+
+      // 4. Verify Safari/iPadOS Range (206 Partial Content) video playback readiness
+      let rangeOk = false;
+      try {
+        const rangeRes = await fetch(GAME_ASSETS.introVideo, {
+          headers: { Range: 'bytes=0-1' },
+        });
+        rangeOk = rangeRes.status === 206 || (rangeRes.status === 200 && swOk);
+      } catch {
+        rangeOk = false;
+      }
+      setVideoRangeReady(rangeOk);
 
       setAssetResults(results);
       setHasRunTest(true);
@@ -274,6 +329,11 @@ export const OfflineReadinessModal: React.FC<OfflineReadinessModalProps> = ({
                     {isInstalled
                       ? 'التطبيق مثبت ويعمل كبرنامج مستقل (Standalone).'
                       : 'اضغط زر الاختبار والتحميل لضمان حفظ الفيديو والصور بالكامل في ذاكرة الجهاز.'}
+                    {hasRunTest && (
+                      <span className="mr-2 text-[#F5C451] font-bold">
+                        · بث الفيديو لـ Safari/iPad (Range 206): {videoRangeReady ? 'مفعّل' : 'قيد التهيئة'}
+                      </span>
+                    )}
                   </p>
                 </div>
               </div>
