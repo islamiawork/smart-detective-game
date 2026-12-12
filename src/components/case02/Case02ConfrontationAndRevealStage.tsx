@@ -4,6 +4,7 @@ import {
   Award,
   CheckCircle2,
   Crown,
+  EyeOff,
   HelpCircle,
   Lock,
   Printer,
@@ -18,14 +19,18 @@ import {
   getCase02DetectiveRank,
 } from '../../data/case02';
 import { Case02TeamTheory } from '../../types/case02';
-import { TeamId } from '../../types/game';
+import { TeamId, TeamScoreBreakdown, TieBreakerRule } from '../../types/game';
+import { computeEarnedBadges, resolveCompetitiveWinner } from '../../utils/questionBank';
 import { sfx } from '../../utils/sfx';
 
 interface Case02ConfrontationAndRevealStageProps {
   redTeamName: string;
   blueTeamName: string;
-  redScore: number;
-  blueScore: number;
+  redBreakdown: TeamScoreBreakdown;
+  blueBreakdown: TeamScoreBreakdown;
+  tieBreakerRule: TieBreakerRule;
+  timelineVerified: boolean;
+  confrontedSuspects: boolean;
   redTheory: Case02TeamTheory;
   blueTheory: Case02TeamTheory;
   revealTriggered: boolean;
@@ -40,8 +45,11 @@ export const Case02ConfrontationAndRevealStage: React.FC<
 > = ({
   redTeamName,
   blueTeamName,
-  redScore,
-  blueScore,
+  redBreakdown,
+  blueBreakdown,
+  tieBreakerRule,
+  timelineVerified,
+  confrontedSuspects,
   redTheory,
   blueTheory,
   revealTriggered,
@@ -66,6 +74,7 @@ export const Case02ConfrontationAndRevealStage: React.FC<
 
   const handleLockTeam = (team: TeamId) => {
     const target = team === 'red' ? redTheory : blueTheory;
+    if (target.locked) return;
     const hasContent =
       target.whoClosedVault.trim() ||
       target.howNaderDisappeared.trim() ||
@@ -82,12 +91,89 @@ export const Case02ConfrontationAndRevealStage: React.FC<
 
   // CINEMATIC VAULT OPENING REVEAL (Only shown after GM triggers revealTriggered!)
   if (revealTriggered) {
+    const result = resolveCompetitiveWinner(redBreakdown, blueBreakdown, tieBreakerRule);
     const winnerLabel =
-      redScore > blueScore
-        ? `المتصدر: ${redTeamName}`
-        : blueScore > redScore
-        ? `المتصدر: ${blueTeamName}`
-        : 'تعادل الفريقين في القمة!';
+      result.winner === 'red'
+        ? `الفائز بالقضية: ${redTeamName}`
+        : result.winner === 'blue'
+          ? `الفائز بالقضية: ${blueTeamName}`
+          : 'تعادل بطولي بين الفريقين!';
+
+    const redBadges = computeEarnedBadges(redBreakdown, blueBreakdown, {
+      solvedTimeline: timelineVerified,
+      confrontedSuspects,
+    });
+    const blueBadges = computeEarnedBadges(blueBreakdown, redBreakdown, {
+      solvedTimeline: timelineVerified,
+      confrontedSuspects,
+    });
+
+    const renderTeamResultCard = (
+      teamName: string,
+      total: number,
+      bd: TeamScoreBreakdown,
+      badges: string[],
+      theory: Case02TeamTheory,
+      isRed: boolean
+    ) => (
+      <div
+        className={`rounded-2xl border p-5 space-y-3 ${
+          isRed ? 'bg-[#E11D48]/15 border-rose-500/45' : 'bg-[#2563EB]/15 border-blue-500/45'
+        }`}
+      >
+        <div className="flex items-center justify-between gap-3">
+          <div className="space-y-1">
+            <div className="text-xl font-black text-white">{teamName}</div>
+            <div className={`inline-flex items-center gap-1 text-xs font-black ${getCase02DetectiveRank(total).badgeColor}`}>
+              <Award className="w-3.5 h-3.5" />
+              <span>{getCase02DetectiveRank(total).titleAr}</span>
+            </div>
+          </div>
+          <div className="text-4xl font-black text-[#F5C451] tabular-nums">{total}</div>
+        </div>
+
+        <div className="border-t border-white/10 pt-2 space-y-1 text-xs font-bold text-white/85 tabular-nums">
+          <div className="flex justify-between">
+            <span className="text-white/65">نقاط الأسئلة</span>
+            <span>+{bd.questionPoints}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-white/65">مكافأة الأدلة</span>
+            <span>+{bd.evidenceBonus}</span>
+          </div>
+          <div className="flex justify-between">
+            <span className="text-white/65">نقاط التحليل</span>
+            <span>+{bd.analysisPoints}</span>
+          </div>
+          {bd.manualPoints !== 0 && (
+            <div className="flex justify-between">
+              <span className="text-white/65">تقييم المعلم</span>
+              <span>{bd.manualPoints > 0 ? `+${bd.manualPoints}` : bd.manualPoints}</span>
+            </div>
+          )}
+          <div className="flex justify-between text-emerald-300 font-black">
+            <span>مكافأة الحل الصحيح</span>
+            <span>+{bd.trueAnswerBonus}</span>
+          </div>
+        </div>
+
+        {badges.length > 0 && (
+          <p className="text-xs font-black text-[#FDE68A] pt-1">
+            الأوسمة: {badges.join(' · ')}
+          </p>
+        )}
+
+        {theory.locked && (
+          <div className="rounded-xl bg-[#070B16]/80 border border-white/10 p-3 space-y-1 text-xs">
+            <div className="font-black text-cyan-300">النظرية السرية المعتمدة للفريق:</div>
+            <p className="text-slate-200">1. {theory.whoClosedVault || '—'}</p>
+            <p className="text-slate-200">2. {theory.howNaderDisappeared || '—'}</p>
+            <p className="text-slate-200">3. {theory.wasItCrime || '—'}</p>
+            <p className="text-slate-200">4. {theory.whatWasRealGoal || '—'}</p>
+          </div>
+        )}
+      </div>
+    );
 
     return (
       <div className="space-y-6">
@@ -107,7 +193,7 @@ export const Case02ConfrontationAndRevealStage: React.FC<
               initial={{ x: '0%' }}
               animate={{ x: vaultDoorOpened ? '100%' : '0%' }}
               transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-[#1E293B] to-[#0F172A] border-l-4 border-[#F5C451]/50 z-20 pointer-events-none flex items-center justify-start pl-4"
+              className="absolute inset-y-0 right-0 w-1/2 bg-gradient-to-l from-[#1E293B] to-[#0F172A] border-l-4 border-[#F5C451]/50 z-20 pointer-events-none flex items-center justify-start pl-4 print:hidden"
             >
               <div className="w-10 h-28 rounded-l-xl bg-[#334155] border border-white/20" />
             </motion.div>
@@ -115,7 +201,7 @@ export const Case02ConfrontationAndRevealStage: React.FC<
               initial={{ x: '0%' }}
               animate={{ x: vaultDoorOpened ? '-100%' : '0%' }}
               transition={{ duration: 1.15, ease: [0.22, 1, 0.36, 1] }}
-              className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#1E293B] to-[#0F172A] border-r-4 border-[#F5C451]/50 z-20 pointer-events-none flex items-center justify-end pr-4"
+              className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-[#1E293B] to-[#0F172A] border-r-4 border-[#F5C451]/50 z-20 pointer-events-none flex items-center justify-end pr-4 print:hidden"
             >
               <div className="w-10 h-28 rounded-r-xl bg-[#334155] border border-white/20" />
             </motion.div>
@@ -170,7 +256,7 @@ export const Case02ConfrontationAndRevealStage: React.FC<
                         sfx.playTapeClip();
                         sfx.speakArabicOffline(CASE_02_FINAL_REVEAL.fullRecordingTextAr);
                       }}
-                      className="px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 text-xs font-black cursor-pointer"
+                      className="px-3.5 py-1.5 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/40 text-cyan-200 text-xs font-black cursor-pointer print:hidden"
                     >
                       تشغيل التسجيل الصوتي
                     </button>
@@ -225,41 +311,26 @@ export const Case02ConfrontationAndRevealStage: React.FC<
             </span>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="rounded-2xl bg-[#E11D48]/15 border border-rose-500/45 p-5 flex items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-rose-300">الفريق الأول</div>
-                <div className="text-xl font-black text-white">{redTeamName}</div>
-                <div
-                  className={`inline-flex items-center gap-1 text-xs font-black ${
-                    getCase02DetectiveRank(redScore).badgeColor
-                  }`}
-                >
-                  <Award className="w-3.5 h-3.5" />
-                  <span>{getCase02DetectiveRank(redScore).titleAr}</span>
-                </div>
-              </div>
-              <div className="text-4xl font-black text-white tabular-nums">{redScore}</div>
-            </div>
-
-            <div className="rounded-2xl bg-[#2563EB]/15 border border-blue-500/45 p-5 flex items-center justify-between gap-3">
-              <div className="space-y-1">
-                <div className="text-xs font-bold text-blue-300">الفريق الثاني</div>
-                <div className="text-xl font-black text-white">{blueTeamName}</div>
-                <div
-                  className={`inline-flex items-center gap-1 text-xs font-black ${
-                    getCase02DetectiveRank(blueScore).badgeColor
-                  }`}
-                >
-                  <Award className="w-3.5 h-3.5" />
-                  <span>{getCase02DetectiveRank(blueScore).titleAr}</span>
-                </div>
-              </div>
-              <div className="text-4xl font-black text-white tabular-nums">{blueScore}</div>
-            </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {renderTeamResultCard(
+              redTeamName,
+              result.redTotal,
+              redBreakdown,
+              redBadges,
+              redTheory,
+              true
+            )}
+            {renderTeamResultCard(
+              blueTeamName,
+              result.blueTotal,
+              blueBreakdown,
+              blueBadges,
+              blueTheory,
+              false
+            )}
           </div>
 
-          <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+          <div className="flex flex-wrap items-center justify-center gap-3 pt-2 print:hidden">
             <button
               type="button"
               onClick={() => {
@@ -279,7 +350,7 @@ export const Case02ConfrontationAndRevealStage: React.FC<
               className="px-5 py-3 rounded-2xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-cyan-200 font-bold text-base flex items-center gap-2 cursor-pointer"
             >
               <Printer className="w-4 h-4" />
-              <span>طباعة ملخص الإنجاز</span>
+              <span>طباعة التقرير النهائي</span>
             </button>
             <button
               type="button"
@@ -297,7 +368,7 @@ export const Case02ConfrontationAndRevealStage: React.FC<
     );
   }
 
-  // FINAL CONFRONTATION FORM (Before GM Reveal)
+  // FINAL CONFRONTATION FORM (Strictly Secret & Immutable once locked!)
   const renderTeamForm = (team: TeamId, teamName: string, theory: Case02TeamTheory) => {
     const isRed = team === 'red';
     return (
@@ -315,101 +386,100 @@ export const Case02ConfrontationAndRevealStage: React.FC<
           </div>
           {theory.locked && (
             <span className="px-3 py-1 rounded-xl bg-emerald-950/80 border border-emerald-400/50 text-xs font-black text-emerald-300 flex items-center gap-1.5">
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              <span>تم اعتماد الإجابة</span>
+              <Lock className="w-3.5 h-3.5" />
+              <span>مقفلة وسرية</span>
             </span>
           )}
         </div>
 
-        <div className="space-y-3">
-          <div>
-            <label className="block text-xs font-black text-cyan-200 mb-1">
-              1. {CASE_02_OPENING.mysteryQuestionsAr[0]}
-            </label>
-            <input
-              type="text"
-              disabled={theory.locked}
-              value={theory.whoClosedVault}
-              onChange={(e) =>
-                onUpdateTheory(team, { ...theory, whoClosedVault: e.target.value })
-              }
-              placeholder="اكتب إجابتكم مدعومة بالدليل..."
-              className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white disabled:opacity-65"
-            />
+        {theory.locked ? (
+          <div className="rounded-2xl bg-[#070B16] border border-emerald-400/35 p-6 text-center space-y-3">
+            <div className="w-12 h-12 rounded-2xl bg-emerald-500/15 border border-emerald-400/45 flex items-center justify-center mx-auto">
+              <EyeOff className="w-6 h-6 text-emerald-300" />
+            </div>
+            <div className="space-y-1">
+              <div className="text-base font-black text-emerald-300">
+                تم تثبيت وقفل نظرية {teamName} بنجاح
+              </div>
+              <p className="text-xs text-slate-300 leading-relaxed">
+                أصبحت الإجابة سرية ونهائية ولا يمكن تعديلها أو كشفها للفريق المنافس حتى يفتح مدير اللعبة الخزنة.
+              </p>
+            </div>
           </div>
+        ) : (
+          <>
+            <div className="space-y-3">
+              <div>
+                <label className="block text-xs font-black text-cyan-200 mb-1">
+                  1. {CASE_02_OPENING.mysteryQuestionsAr[0]}
+                </label>
+                <input
+                  type="text"
+                  value={theory.whoClosedVault}
+                  onChange={(e) =>
+                    onUpdateTheory(team, { ...theory, whoClosedVault: e.target.value })
+                  }
+                  placeholder="اكتب إجابتكم مدعومة بالدليل..."
+                  className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-black text-cyan-200 mb-1">
-              2. {CASE_02_OPENING.mysteryQuestionsAr[1]}
-            </label>
-            <input
-              type="text"
-              disabled={theory.locked}
-              value={theory.howNaderDisappeared}
-              onChange={(e) =>
-                onUpdateTheory(team, { ...theory, howNaderDisappeared: e.target.value })
-              }
-              placeholder="فسّروا آلية الاختفاء..."
-              className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white disabled:opacity-65"
-            />
-          </div>
+              <div>
+                <label className="block text-xs font-black text-cyan-200 mb-1">
+                  2. {CASE_02_OPENING.mysteryQuestionsAr[1]}
+                </label>
+                <input
+                  type="text"
+                  value={theory.howNaderDisappeared}
+                  onChange={(e) =>
+                    onUpdateTheory(team, { ...theory, howNaderDisappeared: e.target.value })
+                  }
+                  placeholder="فسّروا آلية الإغلاق..."
+                  className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-black text-cyan-200 mb-1">
-              3. {CASE_02_OPENING.mysteryQuestionsAr[2]}
-            </label>
-            <input
-              type="text"
-              disabled={theory.locked}
-              value={theory.wasItCrime}
-              onChange={(e) =>
-                onUpdateTheory(team, { ...theory, wasItCrime: e.target.value })
-              }
-              placeholder="هل وقعت جريمة أم لا؟ ولماذا؟"
-              className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white disabled:opacity-65"
-            />
-          </div>
+              <div>
+                <label className="block text-xs font-black text-cyan-200 mb-1">
+                  3. {CASE_02_OPENING.mysteryQuestionsAr[2]}
+                </label>
+                <input
+                  type="text"
+                  value={theory.wasItCrime}
+                  onChange={(e) =>
+                    onUpdateTheory(team, { ...theory, wasItCrime: e.target.value })
+                  }
+                  placeholder="وضّحوا دور يوسف وآدم وفؤاد..."
+                  className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white"
+                />
+              </div>
 
-          <div>
-            <label className="block text-xs font-black text-cyan-200 mb-1">
-              4. {CASE_02_OPENING.mysteryQuestionsAr[3]}
-            </label>
-            <textarea
-              rows={2}
-              disabled={theory.locked}
-              value={theory.whatWasRealGoal}
-              onChange={(e) =>
-                onUpdateTheory(team, { ...theory, whatWasRealGoal: e.target.value })
-              }
-              placeholder="استنتجوا الهدف الحقيقي من كل هذه الأحداث..."
-              className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white disabled:opacity-65"
-            />
-          </div>
-        </div>
+              <div>
+                <label className="block text-xs font-black text-cyan-200 mb-1">
+                  4. {CASE_02_OPENING.mysteryQuestionsAr[3]}
+                </label>
+                <textarea
+                  rows={2}
+                  value={theory.whatWasRealGoal}
+                  onChange={(e) =>
+                    onUpdateTheory(team, { ...theory, whatWasRealGoal: e.target.value })
+                  }
+                  placeholder="استنتجوا حقيقة اختفاء الدكتور نادر السالمي..."
+                  className="w-full rounded-xl bg-[#080D1B] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white"
+                />
+              </div>
+            </div>
 
-        <div className="flex items-center justify-between gap-3 pt-1">
-          {!theory.locked ? (
             <button
               type="button"
               onClick={() => handleLockTeam(team)}
               className="game-btn-gold w-full py-3 rounded-xl text-sm font-black flex items-center justify-center gap-2 cursor-pointer"
             >
               <CheckCircle2 className="w-4 h-4" />
-              <span>اعتماد الإجابة النهائية</span>
+              <span>تثبيت الإجابة السرية نهائيًا (لا يمكن التعديل بعد القفل)</span>
             </button>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                sfx.playClick();
-                onUpdateTheory(team, { ...theory, locked: false });
-              }}
-              className="w-full py-2.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer"
-            >
-              تعديل الإجابة المعتمدة
-            </button>
-          )}
-        </div>
+          </>
+        )}
       </div>
     );
   };
@@ -425,10 +495,10 @@ export const Case02ConfrontationAndRevealStage: React.FC<
               <span>المرحلة الخامسة · المواجهة النهائية أمام باب الخزنة</span>
             </div>
             <h2 className="text-2xl sm:text-3xl font-black text-white">
-              تقديم النظرية النهائية للفريقين
+              تقديم النظرية النهائية السرية للفريقين
             </h2>
             <p className="text-sm text-slate-300">
-              على كل فريق الإجابة عن الأسئلة الأربعة الحاسمة واعتماد إجابته. لن تُفتح الخزنة وتظهر الحقيقة إلا بقرار من مدير اللعبة.
+              على كل فريق الإجابة عن الأسئلة الأربعة وتثبيت إجابته بسرية. بعد التثبيت تُخفى الإجابة وتُغلق تمامًا حتى يفتح مدير اللعبة الخزنة.
             </p>
           </div>
 
@@ -463,7 +533,7 @@ export const Case02ConfrontationAndRevealStage: React.FC<
               الخزنة ما زالت مغلقة بانتظار إشارة مدير اللعبة
             </div>
             <p className="text-xs text-slate-400">
-              بعد سماع مرافعة الفريقين وتقييم النقاط، يضغط مدير اللعبة «إظهار الحقيقة النهائية» من لوحته السرية.
+              يمكن لمدير اللعبة مراجعة النظريات السرية ومنح +{20} نقطة للحل الصحيح ثم الضغط على «إظهار الحقيقة النهائية».
             </p>
           </div>
         </div>
@@ -471,3 +541,4 @@ export const Case02ConfrontationAndRevealStage: React.FC<
     </div>
   );
 };
+

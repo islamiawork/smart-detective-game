@@ -13,9 +13,60 @@ export type GameStage =
   | 'FINAL_REVEAL'
   | 'VICTORY'
   | 'TEACHER_PANEL'
+  | 'TEAMS_RESULTS'
   | 'CASE_02';
 
 export type TeamId = 'red' | 'blue';
+
+export type SelectedCaseId = 'case01' | 'case02';
+
+export type QuestionOrderMode = 'random' | 'sequential';
+
+export type TurnSwitchMode = 'auto' | 'manual';
+
+export type TieBreakerRule =
+  | 'highest_question_score'
+  | 'correct_culprit_first'
+  | 'shared_victory';
+
+export type TeamRoleKey = 'leader' | 'detective' | 'analyst' | 'spokesperson';
+
+export type TeamMemberRoles = Record<TeamRoleKey, string>;
+
+export type LifelineKey = 'expert_lens' | 'truth_serum' | 'double_logic';
+
+export interface CustomLifelineConfig {
+  id: LifelineKey;
+  titleAr: string;
+  effectAr: string;
+  enabled: boolean;
+}
+
+export interface TeamScoreBreakdown {
+  questionPoints: number;
+  evidenceBonus: number;
+  analysisPoints: number;
+  trueAnswerBonus: number;
+  manualPoints: number;
+}
+
+export interface MatchHistoryRecord {
+  id: string;
+  caseId: SelectedCaseId;
+  caseTitle: string;
+  playedAt: number;
+  redTeamName: string;
+  blueTeamName: string;
+  redTotal: number;
+  blueTotal: number;
+  winner: TeamId | 'draw';
+  redBreakdown: TeamScoreBreakdown;
+  blueBreakdown: TeamScoreBreakdown;
+  badges: {
+    red: string[];
+    blue: string[];
+  };
+}
 
 export type SuspectId =
   | 'suspect_curator'
@@ -65,6 +116,8 @@ export interface CaseTimelineItem {
 export interface TeamAccusation {
   suspectId: SuspectId;
   evidenceId: EvidenceId;
+  locked?: boolean;
+  submittedAt?: number;
 }
 
 export interface Question {
@@ -88,6 +141,21 @@ export interface GameSettings {
   blueTeamName: string;
   questionCount: number;
   selectedCategory: string; // 'ALL' or specific category name
+  questionOrderMode: QuestionOrderMode;
+  turnSwitchMode: TurnSwitchMode;
+  questionPoints: number;
+  evidenceUnlockBonus: number;
+  analysisPoints: number;
+  trueAnswerBonus: number; // Fixed/default +20 for true final culprit/solution
+  tieBreakerRule: TieBreakerRule;
+  enableLifelines: boolean;
+  enableInterrogationQuestions: boolean;
+  enableCase02CurriculumLocks: boolean;
+  showStageInfoBar: boolean;
+  roleTitles: TeamMemberRoles;
+  redMembers: TeamMemberRoles;
+  blueMembers: TeamMemberRoles;
+  lifelines: CustomLifelineConfig[];
 }
 
 export interface TeamState {
@@ -103,5 +171,5 @@ export interface AnswerFeedback {
   team: TeamId;
   correctIndex: number;
   unlockedEvidenceId?: EvidenceId | null;
+  pointsAwarded?: number;
 }
-

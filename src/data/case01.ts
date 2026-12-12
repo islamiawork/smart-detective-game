@@ -226,7 +226,7 @@ export const CASE_01_ROYAL_JEWEL: CaseBlueprint = {
   scoring: {
     correct_answer_points: 1,
     wrong_answer_points: 0,
-    correct_accusation_points: 5,
+    correct_accusation_points: 20,
     wrong_accusation_points: 0,
   },
 };

@@ -1,4 +1,11 @@
-import { Question } from '../types/game';
+import {
+  MatchHistoryRecord,
+  Question,
+  QuestionOrderMode,
+  TeamId,
+  TeamScoreBreakdown,
+  TieBreakerRule,
+} from '../types/game';
 
 export const ALL_CATEGORIES_KEY = 'ALL' as const;
 
@@ -113,7 +120,6 @@ export function parseQuestionBankPayload(payload: unknown): ParsedQuestionBankRe
     const options = item.options.slice(0, 4).map((opt) => String(opt ?? ''));
     if (options.length < 2 || options.some((opt) => !opt.trim())) return;
 
-    // Resolve correctIndex strictly against correct_answer if provided, else correct_index / correctIndex
     const rawIdxValue =
       item.correctIndex !== undefined ? Number(item.correctIndex) : Number(item.correct_index);
     const hasValidRawIdx =
@@ -233,19 +239,7 @@ export function getCategorySummaries(questions: Question[]): CategorySummary[] {
   });
 }
 
-/**
- * Builds a round without repeating any question in the same round,
- * preferring questions not used in the immediately preceding round,
- * while allowing full reuse across later rounds and shuffling every question's options.
- */
-export function buildRoundQuestions(
-  pool: Question[],
-  requestedCount: number,
-  recentQuestionIds: readonly string[] = []
-): Question[] {
-  if (pool.length === 0) return [];
-
-  // Deduplicate by id and normalized text so a question can never repeat within a round
+function deduplicatePool(pool: Question[]): Question[] {
   const seenIds = new Set<string>();
   const seenTexts = new Set<string>();
   const uniquePool: Question[] = [];
@@ -258,13 +252,185 @@ export function buildRoundQuestions(
     uniquePool.push(q);
   }
 
-  const recentSet = new Set(recentQuestionIds);
-  const freshQuestions = shuffleArray(uniquePool.filter((q) => !recentSet.has(q.id)));
-  const recentQuestions = shuffleArray(uniquePool.filter((q) => recentSet.has(q.id)));
-  const prioritizedPool = [...freshQuestions, ...recentQuestions];
+  return uniquePool;
+}
+
+/**
+ * Builds a round without repeating any question in the same round,
+ * respecting session-wide used IDs (until exhausted) and orderMode ('random' | 'sequential'),
+ * while always randomizing the 4 answer options with verified correctIndex mapping.
+ */
+export function buildRoundQuestions(
+  pool: Question[],
+  requestedCount: number,
+  usedSessionIds: readonly string[] = [],
+  orderMode: QuestionOrderMode = 'random'
+): Question[] {
+  if (pool.length === 0) return [];
+
+  const uniquePool = deduplicatePool(pool);
+  const usedSet = new Set(usedSessionIds);
+  const unused = uniquePool.filter((q) => !usedSet.has(q.id));
+  const used = uniquePool.filter((q) => usedSet.has(q.id));
+
+  const orderedUnused = orderMode === 'sequential' ? unused : shuffleArray(unused);
+  const orderedUsed = orderMode === 'sequential' ? used : shuffleArray(used);
+  const prioritizedPool = [...orderedUnused, ...orderedUsed];
 
   const count = Math.min(Math.max(1, requestedCount), prioritizedPool.length);
   return prioritizedPool.slice(0, count).map((q) => shuffleQuestionOptions(q));
+}
+
+/**
+ * Draws a single question from the pool without repeating any question in the session
+ * until all available questions in the filtered pool have been exhausted.
+ */
+export function drawNextSessionQuestion(
+  pool: Question[],
+  usedSessionIds: readonly string[],
+  orderMode: QuestionOrderMode = 'random',
+  excludeId?: string
+): {
+  question: Question;
+  nextUsedIds: string[];
+  wrappedAround: boolean;
+} | null {
+  const uniquePool = deduplicatePool(pool);
+  if (uniquePool.length === 0) return null;
+
+  const usedSet = new Set(usedSessionIds);
+  let candidates = uniquePool.filter((q) => !usedSet.has(q.id) && q.id !== excludeId);
+  let wrappedAround = false;
+
+  if (candidates.length === 0) {
+    // Exhausted all unused questions in pool; start a fresh cycle cleanly
+    wrappedAround = true;
+    candidates = uniquePool.filter((q) => q.id !== excludeId);
+    if (candidates.length === 0) {
+      candidates = uniquePool;
+    }
+  }
+
+  const chosen =
+    orderMode === 'sequential'
+      ? candidates[0]
+      : candidates[getRandomInt(candidates.length)];
+
+  const baseUsed = wrappedAround
+    ? usedSessionIds.filter((id) => !uniquePool.some((u) => u.id === id))
+    : [...usedSessionIds];
+
+  return {
+    question: shuffleQuestionOptions(chosen),
+    nextUsedIds: baseUsed.includes(chosen.id) ? baseUsed : [...baseUsed, chosen.id],
+    wrappedAround,
+  };
+}
+
+export function sumTeamBreakdown(b: TeamScoreBreakdown): number {
+  return (
+    b.questionPoints +
+    b.evidenceBonus +
+    b.analysisPoints +
+    b.trueAnswerBonus +
+    b.manualPoints
+  );
+}
+
+export function resolveCompetitiveWinner(
+  redBreakdown: TeamScoreBreakdown,
+  blueBreakdown: TeamScoreBreakdown,
+  tieBreakerRule: TieBreakerRule
+): {
+  redTotal: number;
+  blueTotal: number;
+  winner: TeamId | 'draw';
+  tieBreakApplied: boolean;
+} {
+  const redTotal = sumTeamBreakdown(redBreakdown);
+  const blueTotal = sumTeamBreakdown(blueBreakdown);
+
+  if (redTotal !== blueTotal) {
+    return {
+      redTotal,
+      blueTotal,
+      winner: redTotal > blueTotal ? 'red' : 'blue',
+      tieBreakApplied: false,
+    };
+  }
+
+  if (tieBreakerRule === 'shared_victory') {
+    return { redTotal, blueTotal, winner: 'draw', tieBreakApplied: false };
+  }
+
+  if (tieBreakerRule === 'correct_culprit_first') {
+    if (redBreakdown.trueAnswerBonus !== blueBreakdown.trueAnswerBonus) {
+      return {
+        redTotal,
+        blueTotal,
+        winner: redBreakdown.trueAnswerBonus > blueBreakdown.trueAnswerBonus ? 'red' : 'blue',
+        tieBreakApplied: true,
+      };
+    }
+    if (redBreakdown.questionPoints !== blueBreakdown.questionPoints) {
+      return {
+        redTotal,
+        blueTotal,
+        winner: redBreakdown.questionPoints > blueBreakdown.questionPoints ? 'red' : 'blue',
+        tieBreakApplied: true,
+      };
+    }
+  } else {
+    // highest_question_score
+    if (redBreakdown.questionPoints !== blueBreakdown.questionPoints) {
+      return {
+        redTotal,
+        blueTotal,
+        winner: redBreakdown.questionPoints > blueBreakdown.questionPoints ? 'red' : 'blue',
+        tieBreakApplied: true,
+      };
+    }
+    if (redBreakdown.trueAnswerBonus !== blueBreakdown.trueAnswerBonus) {
+      return {
+        redTotal,
+        blueTotal,
+        winner: redBreakdown.trueAnswerBonus > blueBreakdown.trueAnswerBonus ? 'red' : 'blue',
+        tieBreakApplied: true,
+      };
+    }
+  }
+
+  return { redTotal, blueTotal, winner: 'draw', tieBreakApplied: false };
+}
+
+export function computeEarnedBadges(
+  breakdown: TeamScoreBreakdown,
+  rivalBreakdown: TeamScoreBreakdown,
+  extra?: { solvedTimeline?: boolean; confrontedSuspects?: boolean }
+): string[] {
+  const badges: string[] = [];
+  if (breakdown.trueAnswerBonus > 0) {
+    badges.push('المحقق العبقري');
+  }
+  if (breakdown.evidenceBonus > 0) {
+    badges.push('محلّل الأدلة');
+  }
+  if (breakdown.analysisPoints >= 5 || extra?.solvedTimeline) {
+    badges.push('أفضل استنتاج');
+  }
+  if (
+    breakdown.questionPoints > 0 &&
+    breakdown.questionPoints >= rivalBreakdown.questionPoints
+  ) {
+    badges.push('خبير الأسئلة');
+  }
+  if (sumTeamBreakdown(breakdown) >= sumTeamBreakdown(rivalBreakdown) && sumTeamBreakdown(breakdown) > 0) {
+    badges.push('قائد التحقيق');
+  }
+  if (badges.length === 0 && extra?.confrontedSuspects) {
+    badges.push('محقق مثابر');
+  }
+  return badges;
 }
 
 /**
@@ -274,11 +440,11 @@ export function buildRoundQuestions(
 export function buildExportBankPayload(
   questions: Question[],
   settings: unknown,
-  scores?: { redScore: number; blueScore: number }
+  scores?: { redScore: number; blueScore: number; matchHistory?: MatchHistoryRecord[] }
 ) {
   const summaries = getCategorySummaries(questions).filter((c) => c.total > 0);
   return {
-    backupVersion: 3,
+    backupVersion: 4,
     exportedAt: new Date().toISOString(),
     title: 'بنك أسئلة المحقق الذكي · SMART DETECTIVE',
     total_questions: questions.length,

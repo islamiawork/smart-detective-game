@@ -6,10 +6,12 @@ import {
   CheckCircle2,
   Lock,
   MessageSquareText,
+  NotebookPen,
   Scale,
   ShieldAlert,
   Sparkles,
   UserCheck,
+  XCircle,
 } from 'lucide-react';
 import { CASE_02_EVIDENCE, CASE_02_SUSPECTS } from '../../data/case02';
 import {
@@ -18,21 +20,53 @@ import {
   Case02SuspectId,
   Case02SuspectProfile,
 } from '../../types/case02';
+import { Question, QuestionOrderMode, TeamId } from '../../types/game';
+import { drawNextSessionQuestion } from '../../utils/questionBank';
 import { sfx } from '../../utils/sfx';
 
 interface Case02InterrogationsStageProps {
+  redTeamName: string;
+  blueTeamName: string;
   inspectedEvidenceIds: Case02EvidenceId[];
   askedQuestionIds: Partial<Record<Case02SuspectId, string[]>>;
   confrontedPairs: Partial<Record<Case02SuspectId, Case02EvidenceId[]>>;
+  interrogationNotes: Partial<Record<Case02SuspectId, { red: string; blue: string }>>;
+  interrogationChallengesCompleted: string[];
+  enableInterrogationQuestions: boolean;
+  questionPool: Question[];
+  sessionUsedIds: string[];
+  questionOrderMode: QuestionOrderMode;
+  activeTurn: TeamId;
+  turnSwitchMode: 'auto' | 'manual';
+  questionPoints: number;
+  onConsumeQuestionId: (id: string) => void;
+  onCompleteInterrogationChallenge: (suspectId: Case02SuspectId, team: TeamId, pts: number) => void;
+  onSwitchTurn: (team?: TeamId) => void;
+  onUpdateInterrogationNote: (suspectId: Case02SuspectId, team: TeamId, note: string) => void;
   onAskQuestion: (suspectId: Case02SuspectId, questionId: string) => void;
   onConfrontWithEvidence: (suspectId: Case02SuspectId, evidenceId: Case02EvidenceId) => void;
   onContinueToBoard: () => void;
 }
 
 export const Case02InterrogationsStage: React.FC<Case02InterrogationsStageProps> = ({
+  redTeamName,
+  blueTeamName,
   inspectedEvidenceIds,
   askedQuestionIds,
   confrontedPairs,
+  interrogationNotes,
+  interrogationChallengesCompleted,
+  enableInterrogationQuestions,
+  questionPool,
+  sessionUsedIds,
+  questionOrderMode,
+  activeTurn,
+  turnSwitchMode,
+  questionPoints,
+  onConsumeQuestionId,
+  onCompleteInterrogationChallenge,
+  onSwitchTurn,
+  onUpdateInterrogationNote,
   onAskQuestion,
   onConfrontWithEvidence,
   onContinueToBoard,
@@ -41,11 +75,29 @@ export const Case02InterrogationsStage: React.FC<Case02InterrogationsStageProps>
   const [selectedQuestionId, setSelectedQuestionId] = useState<string | null>(null);
   const [selectedConfrontEvidenceId, setSelectedConfrontEvidenceId] =
     useState<Case02EvidenceId | null>(null);
+  const [challengeQuestion, setChallengeQuestion] = useState<Question | null>(null);
+  const [challengeAnswerIdx, setChallengeAnswerIdx] = useState<number | null>(null);
+  const [challengeTeam, setChallengeTeam] = useState<TeamId>(activeTurn);
 
   const activeSuspect: Case02SuspectProfile | null = useMemo(
     () => CASE_02_SUSPECTS.find((s) => s.id === activeSuspectId) ?? null,
     [activeSuspectId]
   );
+
+  const startInterrogationChallenge = () => {
+    const drawn = drawNextSessionQuestion(
+      questionPool,
+      sessionUsedIds,
+      questionOrderMode,
+      challengeQuestion?.id
+    );
+    if (!drawn) return;
+    sfx.playClick();
+    onConsumeQuestionId(drawn.question.id);
+    setChallengeTeam(activeTurn);
+    setChallengeQuestion(drawn.question);
+    setChallengeAnswerIdx(null);
+  };
 
   const isQuestionUnlocked = (q: Case02InterrogationQuestion): boolean => {
     if (!q.unlockRequiresAnyEvidence || q.unlockRequiresAnyEvidence.length === 0) return true;
@@ -102,6 +154,8 @@ export const Case02InterrogationsStage: React.FC<Case02InterrogationsStageProps>
                   setActiveSuspectId(suspect.id);
                   setSelectedQuestionId(suspect.questions[0]?.id ?? null);
                   setSelectedConfrontEvidenceId(null);
+                  setChallengeQuestion(null);
+                  setChallengeAnswerIdx(null);
                 }}
                 className="group text-right rounded-3xl overflow-hidden bg-[#0E1629] border border-white/12 hover:border-cyan-400/60 transition-all hover:-translate-y-1 flex flex-col shadow-xl cursor-pointer"
               >
@@ -388,6 +442,145 @@ export const Case02InterrogationsStage: React.FC<Case02InterrogationsStageProps>
             </div>
           )}
         </div>
+      </div>
+
+      {/* Team Interrogation Notes + Optional Question Bank Challenge */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5">
+        <div className="lg:col-span-6 rounded-3xl bg-[#0F172A]/95 border border-white/10 p-5 space-y-3 shadow-xl">
+          <div className="flex items-center gap-2 text-sm font-black text-cyan-300 border-b border-white/10 pb-2.5">
+            <NotebookPen className="w-4 h-4" />
+            <span>ملاحظات الفريقين حول إفادة {activeSuspect.nameAr}</span>
+          </div>
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label className="block text-xs font-black text-rose-300 mb-1">{redTeamName}</label>
+              <textarea
+                rows={3}
+                value={interrogationNotes[activeSuspect.id]?.red ?? ''}
+                onChange={(e) => onUpdateInterrogationNote(activeSuspect.id, 'red', e.target.value)}
+                placeholder="دوّن التناقضات أو القرائن التي لاحظها الفريق..."
+                className="w-full rounded-xl bg-[#080D1B] border border-rose-500/35 focus:border-rose-400 outline-none px-3 py-2 text-xs sm:text-sm text-white"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-black text-blue-300 mb-1">{blueTeamName}</label>
+              <textarea
+                rows={3}
+                value={interrogationNotes[activeSuspect.id]?.blue ?? ''}
+                onChange={(e) => onUpdateInterrogationNote(activeSuspect.id, 'blue', e.target.value)}
+                placeholder="دوّن التناقضات أو القرائن التي لاحظها الفريق..."
+                className="w-full rounded-xl bg-[#080D1B] border border-blue-500/35 focus:border-blue-400 outline-none px-3 py-2 text-xs sm:text-sm text-white"
+              />
+            </div>
+          </div>
+        </div>
+
+        {enableInterrogationQuestions && (
+          <div className="lg:col-span-6 rounded-3xl bg-[#0F172A]/95 border border-[#F5C451]/35 p-5 space-y-3 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-black text-[#F5C451]">
+                <Sparkles className="w-4 h-4" />
+                <span>سؤال تعزيز الاستجواب (من بنك الأسئلة)</span>
+              </div>
+              {interrogationChallengesCompleted.includes(activeSuspect.id) ? (
+                <span className="text-xs font-black text-emerald-300 flex items-center gap-1">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>تم اجتياز التحدي</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={startInterrogationChallenge}
+                  className="game-btn-gold px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer"
+                >
+                  سحب سؤال (+{questionPoints} نقاط)
+                </button>
+              )}
+            </div>
+
+            {!challengeQuestion ? (
+              <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
+                اسحب سؤالًا غير متكرر من بنك الأسئلة لتعزيز تحليل استجواب {activeSuspect.nameAr} وكسب نقاط إضافية للفريق المجيب.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400 font-bold">الفريق المجيب:</span>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      disabled={challengeAnswerIdx !== null}
+                      onClick={() => setChallengeTeam('red')}
+                      className={`px-3 py-1 rounded-lg font-black cursor-pointer ${
+                        challengeTeam === 'red' ? 'bg-[#E11D48] text-white' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {redTeamName}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={challengeAnswerIdx !== null}
+                      onClick={() => setChallengeTeam('blue')}
+                      className={`px-3 py-1 rounded-lg font-black cursor-pointer ${
+                        challengeTeam === 'blue' ? 'bg-[#2563EB] text-white' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {blueTeamName}
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-sm font-black text-white leading-relaxed">
+                  {challengeQuestion.question}
+                </p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {challengeQuestion.options.map((opt, idx) => {
+                    const chosen = challengeAnswerIdx === idx;
+                    const isCorrect = idx === challengeQuestion.correctIndex;
+                    const showResult = challengeAnswerIdx !== null;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={showResult}
+                        onClick={() => {
+                          setChallengeAnswerIdx(idx);
+                          if (isCorrect) {
+                            sfx.playCorrect();
+                            onCompleteInterrogationChallenge(
+                              activeSuspect.id,
+                              challengeTeam,
+                              Math.max(1, questionPoints || 1)
+                            );
+                          } else {
+                            sfx.playWrong();
+                          }
+                          if (turnSwitchMode === 'auto') {
+                            onSwitchTurn(challengeTeam === 'red' ? 'blue' : 'red');
+                          }
+                        }}
+                        className={`text-right px-3 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-between gap-2 transition-colors ${
+                          showResult
+                            ? isCorrect
+                              ? 'bg-emerald-950/75 border-emerald-400 text-emerald-200'
+                              : chosen
+                                ? 'bg-rose-950/75 border-rose-400 text-rose-200'
+                                : 'bg-[#080D1B] border-white/10 text-slate-400 opacity-60'
+                            : 'bg-[#080D1B] border-white/15 hover:border-cyan-400 text-white cursor-pointer'
+                        }`}
+                      >
+                        <span>{opt}</span>
+                        {showResult && isCorrect && <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />}
+                        {showResult && chosen && !isCorrect && <XCircle className="w-4 h-4 text-rose-300 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

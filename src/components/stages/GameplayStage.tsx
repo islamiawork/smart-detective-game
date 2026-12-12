@@ -2,9 +2,13 @@ import React, { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'motion/react';
 import {
   ArrowLeft,
+  ArrowLeftRight,
   CheckCircle2,
   Eye,
   Home,
+  Minus,
+  Plus,
+  RefreshCw,
   SlidersHorizontal,
   Star,
   Volume2,
@@ -14,7 +18,7 @@ import {
 } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
 import { getInvestigationEvidence } from '../../data/case01';
-import { AnswerFeedback, EvidenceId, Question, TeamId } from '../../types/game';
+import { AnswerFeedback, EvidenceId, Question, TeamId, TeamScoreBreakdown } from '../../types/game';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
@@ -23,18 +27,25 @@ interface GameplayStageProps {
   questions: Question[];
   currentIndex: number;
   currentTurn: TeamId;
+  turnSwitchMode: 'auto' | 'manual';
   redTeamName: string;
   blueTeamName: string;
   redScore: number;
   blueScore: number;
   redStars: number;
   blueStars: number;
+  redBreakdown: TeamScoreBreakdown;
+  blueBreakdown: TeamScoreBreakdown;
   unlockedEvidenceIds: EvidenceId[];
   feedback: AnswerFeedback | null;
   autoAdvanceSeconds: number;
   soundEnabled: boolean;
+  showStageInfoBar: boolean;
   onSelectAnswer: (optionIndex: number) => void;
   onNextQuestion: () => void;
+  onSwitchTurnManual: () => void;
+  onReplaceQuestion: () => void;
+  onAdjustManualScore: (team: TeamId, delta: number) => void;
   onToggleSound: () => void;
   onOpenTeacherPanel: () => void;
   onExitToMenu: () => void;
@@ -47,18 +58,25 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
   questions,
   currentIndex,
   currentTurn,
+  turnSwitchMode,
   redTeamName,
   blueTeamName,
   redScore,
   blueScore,
   redStars,
   blueStars,
+  redBreakdown,
+  blueBreakdown,
   unlockedEvidenceIds,
   feedback,
   autoAdvanceSeconds,
   soundEnabled,
+  showStageInfoBar,
   onSelectAnswer,
   onNextQuestion,
+  onSwitchTurnManual,
+  onReplaceQuestion,
+  onAdjustManualScore,
   onToggleSound,
   onOpenTeacherPanel,
   onExitToMenu,
@@ -67,7 +85,8 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
 
   const currentQuestion = questions[currentIndex];
   const totalQuestions = questions.length;
-  const progressPercent = totalQuestions > 0 ? ((currentIndex + (feedback ? 1 : 0)) / totalQuestions) * 100 : 0;
+  const progressPercent =
+    totalQuestions > 0 ? ((currentIndex + (feedback ? 1 : 0)) / totalQuestions) * 100 : 0;
   const isLastQuestion = currentIndex >= totalQuestions - 1;
   const unlockedEvidence = feedback?.unlockedEvidenceId
     ? getInvestigationEvidence(feedback.unlockedEvidenceId)
@@ -133,9 +152,9 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
 
       {/* Top Game HUD */}
       <header className="relative z-20 px-4 md:px-8 py-3 bg-[#0B1020]/90 border-b border-[#F5C451]/25 backdrop-blur-md">
-        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-4">
+        <div className="max-w-[1440px] mx-auto flex flex-wrap items-center justify-between gap-3">
           {/* Mission & Question Counter */}
-          <div className="flex items-center gap-4">
+          <div className="flex items-center gap-3">
             <button
               type="button"
               onClick={() => {
@@ -148,7 +167,9 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
               <Home className="w-5 h-5 text-[#F5C451]" />
             </button>
             <div>
-              <p className="text-xs font-bold text-[#F5C451]/90">{missionTitle}</p>
+              {showStageInfoBar && (
+                <p className="text-xs font-bold text-[#F5C451]/90">{missionTitle}</p>
+              )}
               <p className="text-lg md:text-xl font-black text-white tabular-nums">
                 السؤال {currentIndex + 1} من {totalQuestions}
               </p>
@@ -156,26 +177,55 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
           </div>
 
           {/* Center Progress Track */}
-          <div className="flex-1 min-w-[220px] max-w-xl mx-auto">
-            <div className="flex items-center justify-between text-xs font-bold text-white/75 mb-1.5 tabular-nums">
-              <span>تقدم القضية · الأدلة المفتوحة {unlockedEvidenceIds.length}/5</span>
-              <span>{Math.round(progressPercent)}%</span>
+          {showStageInfoBar && (
+            <div className="flex-1 min-w-[200px] max-w-lg mx-auto">
+              <div className="flex items-center justify-between text-xs font-bold text-white/75 mb-1.5 tabular-nums">
+                <span>تقدم القضية · الأدلة المفتوحة {unlockedEvidenceIds.length}/5</span>
+                <span>{Math.round(progressPercent)}%</span>
+              </div>
+              <div className="h-3.5 w-full rounded-full bg-[#19233D] border border-white/15 overflow-hidden p-0.5">
+                <div
+                  className="h-full rounded-full bg-gradient-to-l from-[#F5C451] via-[#FFD86B] to-[#673AB7] transition-all duration-500"
+                  style={{ width: `${Math.max(4, progressPercent)}%` }}
+                />
+              </div>
             </div>
-            <div className="h-3.5 w-full rounded-full bg-[#19233D] border border-white/15 overflow-hidden p-0.5">
-              <div
-                className="h-full rounded-full bg-gradient-to-l from-[#F5C451] via-[#FFD86B] to-[#673AB7] transition-all duration-500"
-                style={{ width: `${Math.max(4, progressPercent)}%` }}
-              />
-            </div>
-          </div>
+          )}
 
-          {/* Right Utility Controls */}
-          <div className="flex items-center gap-2.5">
+          {/* Teacher In-Round Quick Controls + Audio + Teacher Panel */}
+          <div className="flex flex-wrap items-center gap-2">
             <button
               type="button"
               onClick={() => {
-                onToggleSound();
+                sfx.playClick();
+                onSwitchTurnManual();
               }}
+              title="تبديل الدور يدويًا بين الفريقين"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/15 text-xs font-black text-cyan-200 cursor-pointer"
+            >
+              <ArrowLeftRight className="w-4 h-4" />
+              <span className="hidden xl:inline">
+                {turnSwitchMode === 'manual' ? 'نقل الدور يدويًا' : 'تبديل الدور'}
+              </span>
+            </button>
+
+            <button
+              type="button"
+              disabled={Boolean(feedback)}
+              onClick={() => {
+                sfx.playClick();
+                onReplaceQuestion();
+              }}
+              title="استبدال أو إعادة سحب سؤال غير مكرر"
+              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white/10 hover:bg-white/20 disabled:opacity-40 border border-white/15 text-xs font-black text-[#F5C451] cursor-pointer disabled:cursor-not-allowed"
+            >
+              <RefreshCw className="w-4 h-4" />
+              <span className="hidden xl:inline">استبدال السؤال</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={onToggleSound}
               title={soundEnabled ? 'كتم المؤثرات الصوتية' : 'تفعيل المؤثرات الصوتية'}
               className="p-2.5 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-white transition-colors cursor-pointer"
             >
@@ -208,7 +258,7 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
           className={`lg:col-span-3 rounded-3xl p-4 md:p-5 transition-all duration-300 flex flex-row lg:flex-col items-center justify-between gap-4 ${
             currentTurn === 'red'
               ? 'bg-gradient-to-b from-[#5C0E22]/95 to-[#240914]/95 border-2 border-[#F5C451] shadow-[0_0_40px_rgba(225,29,72,0.45)] scale-[1.02]'
-              : 'bg-[#19233D]/70 border border-[#E11D48]/35 opacity-80'
+              : 'bg-[#19233D]/70 border border-[#E11D48]/35 opacity-85'
           }`}
         >
           <div className="flex flex-col items-center text-center gap-1 w-full">
@@ -219,9 +269,7 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
               {redTeamName}
             </h3>
             {currentTurn === 'red' && (
-              <span className="mt-1 text-xs font-black text-[#F5C451]">
-                ★ الدور الحالي ★
-              </span>
+              <span className="mt-1 text-xs font-black text-[#F5C451]">★ الدور الحالي ★</span>
             )}
           </div>
 
@@ -235,8 +283,35 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
 
           <div className="w-full flex flex-col items-center gap-2 bg-[#10172A]/80 rounded-2xl p-3 border border-white/10">
             <div className="text-xs font-bold text-white/70">النقاط</div>
-            <div className="text-3xl md:text-4xl font-black text-white tabular-nums">
-              {redScore}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.playClick();
+                  onAdjustManualScore('red', -1);
+                }}
+                title="خصم نقطة (تحكم المعلم)"
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/75 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-3xl md:text-4xl font-black text-white tabular-nums min-w-[40px] text-center">
+                {redScore}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.playCorrect();
+                  onAdjustManualScore('red', 1);
+                }}
+                title="إضافة نقطة (تحكم المعلم)"
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/75 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="text-[10px] font-bold text-white/60 tabular-nums">
+              أسئلة: {redBreakdown.questionPoints} · أدلة: +{redBreakdown.evidenceBonus}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-1 min-h-[24px]">
               {Array.from({ length: Math.min(redStars, 10) }).map((_, i) => (
@@ -379,8 +454,8 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
                     <p className="text-sm md:text-base font-bold text-white/90 mt-0.5">
                       {feedback.isCorrect
                         ? unlockedEvidence
-                          ? `نقطة لصالح ${activeTeamName} · تم فتح الدليل ${unlockedEvidence.number}: ${unlockedEvidence.title_ar}`
-                          : `تمت إضافة نقطة ونجمة ذهبية لصالح ${activeTeamName}`
+                          ? `+${feedback.pointsAwarded ?? 1} نقاط لصالح ${activeTeamName} · تم فتح الدليل ${unlockedEvidence.number}: ${unlockedEvidence.title_ar}`
+                          : `+${feedback.pointsAwarded ?? 1} نقاط ونجمة ذهبية لصالح ${activeTeamName}`
                         : `الإجابة الصحيحة هي: (${OPTION_LETTERS[feedback.correctIndex]}) ${
                             currentQuestion.options[feedback.correctIndex]
                           }`}
@@ -427,7 +502,7 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
           className={`lg:col-span-3 rounded-3xl p-4 md:p-5 transition-all duration-300 flex flex-row lg:flex-col items-center justify-between gap-4 ${
             currentTurn === 'blue'
               ? 'bg-gradient-to-b from-[#0E316D]/95 to-[#0A1836]/95 border-2 border-[#F5C451] shadow-[0_0_40px_rgba(37,99,235,0.45)] scale-[1.02]'
-              : 'bg-[#19233D]/70 border border-[#2563EB]/35 opacity-80'
+              : 'bg-[#19233D]/70 border border-[#2563EB]/35 opacity-85'
           }`}
         >
           <div className="flex flex-col items-center text-center gap-1 w-full">
@@ -438,9 +513,7 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
               {blueTeamName}
             </h3>
             {currentTurn === 'blue' && (
-              <span className="mt-1 text-xs font-black text-[#F5C451]">
-                ★ الدور الحالي ★
-              </span>
+              <span className="mt-1 text-xs font-black text-[#F5C451]">★ الدور الحالي ★</span>
             )}
           </div>
 
@@ -454,8 +527,35 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
 
           <div className="w-full flex flex-col items-center gap-2 bg-[#10172A]/80 rounded-2xl p-3 border border-white/10">
             <div className="text-xs font-bold text-white/70">النقاط</div>
-            <div className="text-3xl md:text-4xl font-black text-white tabular-nums">
-              {blueScore}
+            <div className="flex items-center gap-2.5">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.playClick();
+                  onAdjustManualScore('blue', -1);
+                }}
+                title="خصم نقطة (تحكم المعلم)"
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/75 cursor-pointer"
+              >
+                <Minus className="w-3.5 h-3.5" />
+              </button>
+              <span className="text-3xl md:text-4xl font-black text-white tabular-nums min-w-[40px] text-center">
+                {blueScore}
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.playCorrect();
+                  onAdjustManualScore('blue', 1);
+                }}
+                title="إضافة نقطة (تحكم المعلم)"
+                className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15 text-white/75 cursor-pointer"
+              >
+                <Plus className="w-3.5 h-3.5" />
+              </button>
+            </div>
+            <div className="text-[10px] font-bold text-white/60 tabular-nums">
+              أسئلة: {blueBreakdown.questionPoints} · أدلة: +{blueBreakdown.evidenceBonus}
             </div>
             <div className="flex flex-wrap items-center justify-center gap-1 min-h-[24px]">
               {Array.from({ length: Math.min(blueStars, 10) }).map((_, i) => (

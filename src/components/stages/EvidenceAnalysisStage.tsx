@@ -6,32 +6,42 @@ import {
   CheckCircle2,
   Eye,
   Lock,
+  PlusCircle,
   Search,
   Unlock,
   X,
 } from 'lucide-react';
 import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
-import { CaseEvidence, EvidenceId } from '../../types/game';
+import { CaseEvidence, EvidenceId, TeamId } from '../../types/game';
 import { sfx } from '../../utils/sfx';
 
 interface EvidenceAnalysisStageProps {
+  redTeamName: string;
+  blueTeamName: string;
+  analysisPoints: number;
   unlockedEvidenceIds: EvidenceId[];
   onUnlockEvidence: (id: EvidenceId) => void;
   onUnlockAllInvestigation: () => void;
+  onAwardAnalysisPoints: (team: TeamId) => void;
   onContinue: () => void;
   onBack: () => void;
 }
 
 export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
+  redTeamName,
+  blueTeamName,
+  analysisPoints,
   unlockedEvidenceIds,
   onUnlockEvidence,
   onUnlockAllInvestigation,
+  onAwardAnalysisPoints,
   onContinue,
   onBack,
 }) => {
   const investigationItems = CASE_01_ROYAL_JEWEL.investigationEvidence; // 1-5 strictly
   const [selectedId, setSelectedId] = useState<EvidenceId>(investigationItems[0].id);
   const [zoomedEvidence, setZoomedEvidence] = useState<CaseEvidence | null>(null);
+  const [awardNotice, setAwardNotice] = useState<string | null>(null);
 
   const selectedEvidence =
     investigationItems.find((e) => e.id === selectedId) ?? investigationItems[0];
@@ -39,6 +49,15 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
   const unlockedCount = investigationItems.filter((e) =>
     unlockedEvidenceIds.includes(e.id)
   ).length;
+
+  const grantAnalysis = (team: TeamId) => {
+    if (analysisPoints <= 0) return;
+    sfx.playCorrect();
+    onAwardAnalysisPoints(team);
+    const name = team === 'red' ? redTeamName : blueTeamName;
+    setAwardNotice(`+${analysisPoints} نقاط تحليل لصالح ${name}`);
+    window.setTimeout(() => setAwardNotice(null), 2600);
+  };
 
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col justify-between overflow-hidden">
@@ -89,7 +108,7 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
 
       {/* Main Content */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Left / Right Sidebar: Evidence 1-5 Cards + Locked Slot #6 */}
+        {/* Sidebar: Evidence 1-5 Cards + Locked Slot #6 */}
         <section className="lg:col-span-5 flex flex-col gap-3">
           <div className="grid grid-cols-1 gap-2.5">
             {investigationItems.map((item) => {
@@ -159,6 +178,34 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
               <Lock className="w-5 h-5 text-[#F5C451]/70 shrink-0" />
             </div>
           </div>
+
+          {/* Teacher Analysis Bonus Bar */}
+          {analysisPoints > 0 && (
+            <div className="rounded-2xl bg-[#0B1020]/85 border border-white/15 p-3.5 space-y-2">
+              <div className="flex items-center justify-between text-xs font-black text-[#F5C451]">
+                <span>تقييم المعلم لتحليل الفريقين</span>
+                {awardNotice && <span className="text-emerald-300">{awardNotice}</span>}
+              </div>
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => grantAnalysis('red')}
+                  className="px-3 py-2 rounded-xl bg-[#E11D48]/25 hover:bg-[#E11D48]/40 border border-rose-400/45 text-xs font-black text-rose-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>+{analysisPoints} {redTeamName}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => grantAnalysis('blue')}
+                  className="px-3 py-2 rounded-xl bg-[#2563EB]/25 hover:bg-[#2563EB]/40 border border-blue-400/45 text-xs font-black text-blue-100 flex items-center justify-center gap-1.5 cursor-pointer"
+                >
+                  <PlusCircle className="w-3.5 h-3.5" />
+                  <span>+{analysisPoints} {blueTeamName}</span>
+                </button>
+              </div>
+            </div>
+          )}
         </section>
 
         {/* Active Evidence Visual & Forensic Analysis Panel */}

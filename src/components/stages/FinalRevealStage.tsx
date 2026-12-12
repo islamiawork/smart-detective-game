@@ -10,13 +10,14 @@ import {
   XCircle,
 } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
-import { CASE_01_ROYAL_JEWEL, getCaseSuspect } from '../../data/case01';
+import { CASE_01_ROYAL_JEWEL, getCaseSuspect, getInvestigationEvidence } from '../../data/case01';
 import { TeamAccusation } from '../../types/game';
 import { sfx } from '../../utils/sfx';
 
 interface FinalRevealStageProps {
   redTeamName: string;
   blueTeamName: string;
+  trueAnswerBonus: number;
   redAccusation: TeamAccusation | null;
   blueAccusation: TeamAccusation | null;
   onContinueToResults: () => void;
@@ -27,6 +28,7 @@ type RevealTab = 'truth' | 'evidence6' | 'timeline';
 export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
   redTeamName,
   blueTeamName,
+  trueAnswerBonus,
   redAccusation,
   blueAccusation,
   onContinueToResults,
@@ -185,17 +187,22 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                       : 'bg-[#450A0A]/70 border-[#EF4444]/70'
                   }`}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-black text-white truncate">{redTeamName}</p>
-                    <p className="text-xs font-bold text-white/80">
+                    <p className="text-xs font-bold text-white/85">
                       اتهم: {redAccusation ? getCaseSuspect(redAccusation.suspectId)?.name_ar : '—'}
                     </p>
+                    {redAccusation && (
+                      <p className="text-[11px] font-semibold text-white/65 truncate">
+                        الدليل المساند: {getInvestigationEvidence(redAccusation.evidenceId)?.title_ar ?? '—'}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 font-black text-sm shrink-0">
                     {redCorrect ? (
                       <>
                         <CheckCircle2 className="w-5 h-5 text-[#34D399]" />
-                        <span className="text-[#34D399] tabular-nums">+5 نقاط</span>
+                        <span className="text-[#34D399] tabular-nums">+{trueAnswerBonus} نقطة</span>
                       </>
                     ) : (
                       <>
@@ -213,17 +220,22 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                       : 'bg-[#450A0A]/70 border-[#EF4444]/70'
                   }`}
                 >
-                  <div className="min-w-0">
+                  <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-black text-white truncate">{blueTeamName}</p>
-                    <p className="text-xs font-bold text-white/80">
+                    <p className="text-xs font-bold text-white/85">
                       اتهم: {blueAccusation ? getCaseSuspect(blueAccusation.suspectId)?.name_ar : '—'}
                     </p>
+                    {blueAccusation && (
+                      <p className="text-[11px] font-semibold text-white/65 truncate">
+                        الدليل المساند: {getInvestigationEvidence(blueAccusation.evidenceId)?.title_ar ?? '—'}
+                      </p>
+                    )}
                   </div>
                   <div className="flex items-center gap-1.5 font-black text-sm shrink-0">
                     {blueCorrect ? (
                       <>
                         <CheckCircle2 className="w-5 h-5 text-[#34D399]" />
-                        <span className="text-[#34D399] tabular-nums">+5 نقاط</span>
+                        <span className="text-[#34D399] tabular-nums">+{trueAnswerBonus} نقطة</span>
                       </>
                     ) : (
                       <>

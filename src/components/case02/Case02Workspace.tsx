@@ -1,6 +1,7 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { motion } from 'motion/react';
 import {
+  ArrowLeftRight,
   ArrowRight,
   CheckCircle2,
   Crown,
@@ -33,13 +34,25 @@ import {
   Case02TeamRoles,
   Case02TeamTheory,
 } from '../../types/case02';
-import { Question, TeamId } from '../../types/game';
+import {
+  GameSettings,
+  MatchHistoryRecord,
+  Question,
+  TeamId,
+  TeamRoleKey,
+  TeamScoreBreakdown,
+} from '../../types/game';
 import {
   hydrateCase02StateFromIDB,
   loadCase02StateSync,
   resetCase02Storage,
   saveCase02State,
 } from '../../utils/case02Storage';
+import {
+  computeEarnedBadges,
+  resolveCompetitiveWinner,
+  sumTeamBreakdown,
+} from '../../utils/questionBank';
 import { sfx } from '../../utils/sfx';
 import { Case02ConfrontationAndRevealStage } from './Case02ConfrontationAndRevealStage';
 import { Case02EvidenceBoardStage } from './Case02EvidenceBoardStage';
@@ -49,45 +62,75 @@ import { Case02InterrogationsStage } from './Case02InterrogationsStage';
 import { Case02OpeningStage } from './Case02OpeningStage';
 
 interface Case02WorkspaceProps {
-  defaultRedTeamName: string;
-  defaultBlueTeamName: string;
+  settings: GameSettings;
   questionPool: Question[];
-  soundEnabled: boolean;
-  soundVolume: number;
+  sessionUsedIds: string[];
+  onConsumeQuestionId: (id: string) => void;
+  onUpdateSettings: (next: GameSettings) => void;
+  onRecordMatchResult: (record: MatchHistoryRecord) => void;
   onToggleSound: () => void;
   onExitToMenu: () => void;
 }
 
+const ROLE_KEY_TO_SETTINGS_KEY: Record<keyof Case02TeamRoles, TeamRoleKey> = {
+  evidenceLead: 'leader',
+  interrogator: 'detective',
+  contradictionFinder: 'analyst',
+  spokesperson: 'spokesperson',
+};
+
 export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
-  defaultRedTeamName,
-  defaultBlueTeamName,
+  settings,
   questionPool,
-  soundEnabled,
-  soundVolume,
+  sessionUsedIds,
+  onConsumeQuestionId,
+  onUpdateSettings,
+  onRecordMatchResult,
   onToggleSound,
   onExitToMenu,
 }) => {
   const [state, setState] = useState<Case02State>(() =>
-    loadCase02StateSync(defaultRedTeamName, defaultBlueTeamName)
+    loadCase02StateSync(settings.redTeamName, settings.blueTeamName)
   );
   const [gmOpen, setGmOpen] = useState(false);
   const [rolesDrawerOpen, setRolesDrawerOpen] = useState(false);
   const [timerSeconds, setTimerSeconds] = useState(0);
   const [timerRunning, setTimerRunning] = useState(false);
+  const matchRecordIdRef = useRef<string>(`c02_${Date.now()}`);
 
   useEffect(() => {
     let active = true;
-    void hydrateCase02StateFromIDB(defaultRedTeamName, defaultBlueTeamName).then((loaded) => {
-      if (active) setState(loaded);
-    });
+    void hydrateCase02StateFromIDB(settings.redTeamName, settings.blueTeamName).then(
+      (loaded) => {
+        if (active) setState(loaded);
+      }
+    );
     return () => {
       active = false;
     };
-  }, [defaultRedTeamName, defaultBlueTeamName]);
+  }, [settings.redTeamName, settings.blueTeamName]);
 
   useEffect(() => {
-    sfx.configure(soundEnabled, soundVolume);
-  }, [soundEnabled, soundVolume]);
+    setState((prev) => {
+      if (
+        prev.redTeamName === settings.redTeamName &&
+        prev.blueTeamName === settings.blueTeamName
+      ) {
+        return prev;
+      }
+      const next: Case02State = {
+        ...prev,
+        redTeamName: settings.redTeamName,
+        blueTeamName: settings.blueTeamName,
+      };
+      saveCase02State(next);
+      return next;
+    });
+  }, [settings.redTeamName, settings.blueTeamName]);
+
+  useEffect(() => {
+    sfx.configure(settings.soundEnabled, settings.soundVolume);
+  }, [settings.soundEnabled, settings.soundVolume]);
 
   // Live Suspense Countdown Effect
   useEffect(() => {
@@ -114,6 +157,55 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
     return () => window.clearInterval(interval);
   }, [timerRunning, timerSeconds]);
 
+  const confrontedSuspects = Object.values(state.confrontedPairs).some(
+    (pairs) => (pairs?.length ?? 0) > 0
+  );
+
+  // Sync Case 02 match record into Teams & Results once revealed (and update if GM awards final bonus)
+  useEffect(() => {
+    if (!state.revealTriggered) return;
+
+    const result = resolveCompetitiveWinner(
+      state.redBreakdown,
+      state.blueBreakdown,
+      settings.tieBreakerRule
+    );
+
+    onRecordMatchResult({
+      id: matchRecordIdRef.current,
+      caseId: 'case02',
+      caseTitle: 'القضية الثانية: لغز الخزنة المغلقة واختفاء المؤسس',
+      playedAt: Date.now(),
+      redTeamName: state.redTeamName,
+      blueTeamName: state.blueTeamName,
+      redTotal: result.redTotal,
+      blueTotal: result.blueTotal,
+      winner: result.winner,
+      redBreakdown: state.redBreakdown,
+      blueBreakdown: state.blueBreakdown,
+      badges: {
+        red: computeEarnedBadges(state.redBreakdown, state.blueBreakdown, {
+          solvedTimeline: state.timelineVerified,
+          confrontedSuspects,
+        }),
+        blue: computeEarnedBadges(state.blueBreakdown, state.redBreakdown, {
+          solvedTimeline: state.timelineVerified,
+          confrontedSuspects,
+        }),
+      },
+    });
+  }, [
+    state.revealTriggered,
+    state.redTeamName,
+    state.blueTeamName,
+    state.redBreakdown,
+    state.blueBreakdown,
+    state.timelineVerified,
+    confrontedSuspects,
+    settings.tieBreakerRule,
+    onRecordMatchResult,
+  ]);
+
   const commitState = (updater: (prev: Case02State) => Case02State) => {
     setState((prev) => {
       const next = updater(prev);
@@ -139,6 +231,13 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
     });
   };
 
+  const handleSwitchTurn = (team?: TeamId) => {
+    commitState((prev) => ({
+      ...prev,
+      activeTurn: team ?? (prev.activeTurn === 'red' ? 'blue' : 'red'),
+    }));
+  };
+
   const handleInspectEvidence = (id: Case02EvidenceId) => {
     commitState((prev) => ({
       ...prev,
@@ -159,6 +258,79 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
         [id]: prev.evidenceUnlockedByTeam[id] ?? team,
       },
     }));
+  };
+
+  const handleAwardCurriculumQuestionScore = (
+    team: TeamId,
+    questionPts: number,
+    evidenceId: Case02EvidenceId,
+    grantEvidenceBonus: boolean
+  ) => {
+    const qPts = Math.max(0, questionPts);
+    commitState((prev) => {
+      const alreadyUnlocked = prev.unlockedEvidenceIds.includes(evidenceId);
+      const bonusAlreadyAwarded = prev.evidenceBonusAwardedIds.includes(evidenceId);
+      const evBonus =
+        grantEvidenceBonus && !bonusAlreadyAwarded
+          ? Math.max(0, settings.evidenceUnlockBonus || 0)
+          : 0;
+
+      const nextRedBd: TeamScoreBreakdown =
+        team === 'red'
+          ? {
+              ...prev.redBreakdown,
+              questionPoints: prev.redBreakdown.questionPoints + qPts,
+              evidenceBonus: prev.redBreakdown.evidenceBonus + evBonus,
+            }
+          : prev.redBreakdown;
+
+      const nextBlueBd: TeamScoreBreakdown =
+        team === 'blue'
+          ? {
+              ...prev.blueBreakdown,
+              questionPoints: prev.blueBreakdown.questionPoints + qPts,
+              evidenceBonus: prev.blueBreakdown.evidenceBonus + evBonus,
+            }
+          : prev.blueBreakdown;
+
+      const totalAwarded = qPts + evBonus;
+
+      return {
+        ...prev,
+        redBreakdown: nextRedBd,
+        blueBreakdown: nextBlueBd,
+        redScore: Math.max(0, sumTeamBreakdown(nextRedBd)),
+        blueScore: Math.max(0, sumTeamBreakdown(nextBlueBd)),
+        unlockedEvidenceIds: alreadyUnlocked
+          ? prev.unlockedEvidenceIds
+          : [...prev.unlockedEvidenceIds, evidenceId],
+        evidenceUnlockedByTeam: {
+          ...prev.evidenceUnlockedByTeam,
+          [evidenceId]: prev.evidenceUnlockedByTeam[evidenceId] ?? team,
+        },
+        evidenceBonusAwardedIds:
+          evBonus > 0 && !bonusAlreadyAwarded
+            ? [...prev.evidenceBonusAwardedIds, evidenceId]
+            : prev.evidenceBonusAwardedIds,
+        scoreHistory:
+          totalAwarded > 0
+            ? [
+                {
+                  id: `sc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  team,
+                  delta: totalAwarded,
+                  taskId: 'question_bank',
+                  reasonAr:
+                    evBonus > 0
+                      ? `سؤال معرفي (+${qPts}) + كشف دليل (+${evBonus})`
+                      : `سؤال معرفي (+${qPts})`,
+                  timestamp: Date.now(),
+                },
+                ...prev.scoreHistory,
+              ]
+            : prev.scoreHistory,
+      };
+    });
   };
 
   const handleDiscoverHotspot = (hotspotId: string) => {
@@ -211,6 +383,71 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
     });
   };
 
+  const handleUpdateInterrogationNote = (
+    suspectId: Case02SuspectId,
+    team: TeamId,
+    note: string
+  ) => {
+    commitState((prev) => {
+      const existing = prev.interrogationNotes[suspectId] ?? { red: '', blue: '' };
+      return {
+        ...prev,
+        interrogationNotes: {
+          ...prev.interrogationNotes,
+          [suspectId]: {
+            ...existing,
+            [team]: note,
+          },
+        },
+      };
+    });
+  };
+
+  const handleCompleteInterrogationChallenge = (
+    suspectId: Case02SuspectId,
+    team: TeamId,
+    pts: number
+  ) => {
+    const safePts = Math.max(0, pts);
+    commitState((prev) => {
+      if (prev.interrogationChallengesCompleted.includes(suspectId)) return prev;
+      const nextRedBd =
+        team === 'red'
+          ? { ...prev.redBreakdown, questionPoints: prev.redBreakdown.questionPoints + safePts }
+          : prev.redBreakdown;
+      const nextBlueBd =
+        team === 'blue'
+          ? { ...prev.blueBreakdown, questionPoints: prev.blueBreakdown.questionPoints + safePts }
+          : prev.blueBreakdown;
+
+      return {
+        ...prev,
+        redBreakdown: nextRedBd,
+        blueBreakdown: nextBlueBd,
+        redScore: Math.max(0, sumTeamBreakdown(nextRedBd)),
+        blueScore: Math.max(0, sumTeamBreakdown(nextBlueBd)),
+        interrogationChallengesCompleted: [
+          ...prev.interrogationChallengesCompleted,
+          suspectId,
+        ],
+        scoreHistory:
+          safePts > 0
+            ? [
+                {
+                  id: `sc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  team,
+                  delta: safePts,
+                  taskId: 'question_bank',
+                  reasonAr: `تحدي استجواب معرفي (+${safePts})`,
+                  timestamp: Date.now(),
+                },
+                ...prev.scoreHistory,
+              ]
+            : prev.scoreHistory,
+      };
+    });
+  };
+
   const handleAddBoardLink = (link: Omit<Case02BoardLink, 'id' | 'createdAt'>) => {
     const entry: Case02BoardLink = {
       ...link,
@@ -238,7 +475,46 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
     }));
   };
 
+  const handleCompleteStage4Challenge = (team: TeamId, pts: number) => {
+    const safePts = Math.max(0, pts);
+    commitState((prev) => {
+      if (prev.stage4BonusQuestionUsed) return prev;
+      const nextRedBd =
+        team === 'red'
+          ? { ...prev.redBreakdown, analysisPoints: prev.redBreakdown.analysisPoints + safePts }
+          : prev.redBreakdown;
+      const nextBlueBd =
+        team === 'blue'
+          ? { ...prev.blueBreakdown, analysisPoints: prev.blueBreakdown.analysisPoints + safePts }
+          : prev.blueBreakdown;
+
+      return {
+        ...prev,
+        redBreakdown: nextRedBd,
+        blueBreakdown: nextBlueBd,
+        redScore: Math.max(0, sumTeamBreakdown(nextRedBd)),
+        blueScore: Math.max(0, sumTeamBreakdown(nextBlueBd)),
+        stage4BonusQuestionUsed: true,
+        scoreHistory:
+          safePts > 0
+            ? [
+                {
+                  id: `sc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+                  team,
+                  delta: safePts,
+                  taskId: 'logical_deduction',
+                  reasonAr: `تحدي تحليل لوحة الأدلة (+${safePts})`,
+                  timestamp: Date.now(),
+                },
+                ...prev.scoreHistory,
+              ]
+            : prev.scoreHistory,
+      };
+    });
+  };
+
   const handleUseLifeline = (team: TeamId, lifelineId: Case02LifelineId) => {
+    if (!settings.enableLifelines) return;
     sfx.playAlertBroadcast();
     commitState((prev) => {
       if (team === 'red') {
@@ -260,6 +536,18 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
         ? { ...prev, redRoles: { ...prev.redRoles, [roleKey]: value } }
         : { ...prev, blueRoles: { ...prev.blueRoles, [roleKey]: value } }
     );
+    const settingsRoleKey = ROLE_KEY_TO_SETTINGS_KEY[roleKey];
+    if (team === 'red') {
+      onUpdateSettings({
+        ...settings,
+        redMembers: { ...settings.redMembers, [settingsRoleKey]: value },
+      });
+    } else {
+      onUpdateSettings({
+        ...settings,
+        blueMembers: { ...settings.blueMembers, [settingsRoleKey]: value },
+      });
+    }
   };
 
   const handleUpdateTheory = (team: TeamId, theory: Case02TeamTheory) => {
@@ -274,13 +562,35 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
     taskId: Case02ScoreTaskId,
     reasonAr: string
   ) => {
+    const applyToBreakdown = (bd: TeamScoreBreakdown): TeamScoreBreakdown => {
+      const next = { ...bd };
+      if (taskId === 'question_bank') {
+        next.questionPoints = Math.max(0, next.questionPoints + delta);
+      } else if (taskId === 'discover_evidence' || taskId === 'interpret_evidence') {
+        next.evidenceBonus = Math.max(0, next.evidenceBonus + delta);
+      } else if (taskId === 'spot_contradiction' || taskId === 'logical_deduction') {
+        next.analysisPoints = Math.max(0, next.analysisPoints + delta);
+      } else if (taskId === 'solve_case') {
+        next.trueAnswerBonus = Math.max(0, next.trueAnswerBonus + delta);
+      } else {
+        const currentTotal = sumTeamBreakdown(next);
+        const desiredTotal = Math.max(0, currentTotal + delta);
+        next.manualPoints += desiredTotal - currentTotal;
+      }
+      return next;
+    };
+
     commitState((prev) => {
-      const nextRed = team === 'red' ? Math.max(0, prev.redScore + delta) : prev.redScore;
-      const nextBlue = team === 'blue' ? Math.max(0, prev.blueScore + delta) : prev.blueScore;
+      const nextRedBd = team === 'red' ? applyToBreakdown(prev.redBreakdown) : prev.redBreakdown;
+      const nextBlueBd =
+        team === 'blue' ? applyToBreakdown(prev.blueBreakdown) : prev.blueBreakdown;
+
       return {
         ...prev,
-        redScore: nextRed,
-        blueScore: nextBlue,
+        redBreakdown: nextRedBd,
+        blueBreakdown: nextBlueBd,
+        redScore: Math.max(0, sumTeamBreakdown(nextRedBd)),
+        blueScore: Math.max(0, sumTeamBreakdown(nextBlueBd)),
         scoreHistory: [
           {
             id: `sc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
@@ -296,14 +606,75 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
     });
   };
 
+  const handleAwardTrueTheoryBonus = (team: TeamId) => {
+    const bonus = Math.max(0, settings.trueAnswerBonus || 20);
+    commitState((prev) => {
+      if (team === 'red' && prev.redTrueTheoryBonusAwarded) return prev;
+      if (team === 'blue' && prev.blueTrueTheoryBonusAwarded) return prev;
+
+      const nextRedBd =
+        team === 'red'
+          ? {
+              ...prev.redBreakdown,
+              trueAnswerBonus: prev.redBreakdown.trueAnswerBonus + bonus,
+            }
+          : prev.redBreakdown;
+      const nextBlueBd =
+        team === 'blue'
+          ? {
+              ...prev.blueBreakdown,
+              trueAnswerBonus: prev.blueBreakdown.trueAnswerBonus + bonus,
+            }
+          : prev.blueBreakdown;
+
+      return {
+        ...prev,
+        redBreakdown: nextRedBd,
+        blueBreakdown: nextBlueBd,
+        redScore: Math.max(0, sumTeamBreakdown(nextRedBd)),
+        blueScore: Math.max(0, sumTeamBreakdown(nextBlueBd)),
+        redTrueTheoryBonusAwarded: team === 'red' ? true : prev.redTrueTheoryBonusAwarded,
+        blueTrueTheoryBonusAwarded: team === 'blue' ? true : prev.blueTrueTheoryBonusAwarded,
+        scoreHistory: [
+          {
+            id: `sc_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+            team,
+            delta: bonus,
+            taskId: 'solve_case',
+            reasonAr: `مكافأة الحل الصحيح للقضية (+${bonus})`,
+            timestamp: Date.now(),
+          },
+          ...prev.scoreHistory,
+        ],
+      };
+    });
+  };
+
   const handleResetCase02 = () => {
     setTimerRunning(false);
     setTimerSeconds(0);
-    void resetCase02Storage(state.redTeamName, state.blueTeamName).then((fresh) => {
-      setState(fresh);
+    matchRecordIdRef.current = `c02_${Date.now()}`;
+    void resetCase02Storage(settings.redTeamName, settings.blueTeamName).then((fresh) => {
+      setState({
+        ...fresh,
+        curriculumLocksEnabled: settings.enableCase02CurriculumLocks,
+      });
       setGmOpen(false);
     });
   };
+
+  const effectiveCurriculumLocks =
+    settings.enableCase02CurriculumLocks && state.curriculumLocksEnabled;
+
+  const activeLifelines = CASE_02_LIFELINES.map((base) => {
+    const custom = settings.lifelines?.find((item) => item.id === base.id);
+    return {
+      id: base.id,
+      titleAr: custom?.titleAr?.trim() || base.titleAr,
+      effectAr: custom?.effectAr?.trim() || base.effectAr,
+      enabled: custom ? custom.enabled : true,
+    };
+  }).filter((item) => item.enabled);
 
   const leaderLabel =
     state.redScore > state.blueScore
@@ -328,7 +699,7 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
       {/* Top Cinematic Header + Live Two-Team Scoreboard */}
       <header className="sticky top-0 z-30 border-b border-cyan-400/20 bg-[#080D1B]/95 backdrop-blur-md">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 py-3 space-y-3">
-          {/* Row 1: Navigation, Scoreboard, Timer, Roles & GM Controls */}
+          {/* Row 1: Navigation, Scoreboard, Turn, Timer, Roles & GM Controls */}
           <div className="flex flex-wrap items-center justify-between gap-2.5">
             <div className="flex items-center gap-2.5">
               <button
@@ -354,9 +725,15 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
               </div>
             </div>
 
-            {/* Live Two-Team Scoreboard Pill */}
-            <div className="flex items-center gap-2 sm:gap-3 bg-[#0E162B] border border-white/12 rounded-2xl px-2.5 sm:px-3 py-1.5 shadow-inner">
-              <div className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[#E11D48]/20 border border-rose-500/45">
+            {/* Live Two-Team Scoreboard Pill + Active Turn Switch */}
+            <div className="flex flex-wrap items-center gap-2 sm:gap-3 bg-[#0E162B] border border-white/12 rounded-2xl px-2.5 sm:px-3 py-1.5 shadow-inner">
+              <div
+                className={`flex items-center gap-2 px-2.5 py-1 rounded-xl border ${
+                  state.activeTurn === 'red'
+                    ? 'bg-[#E11D48]/30 border-rose-400 ring-1 ring-rose-400/60'
+                    : 'bg-[#E11D48]/15 border-rose-500/40'
+                }`}
+              >
                 <span className="text-xs font-black text-rose-200 hidden sm:inline">
                   {state.redTeamName}
                 </span>
@@ -366,12 +743,37 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
                 </span>
               </div>
 
-              <div className="hidden lg:flex items-center gap-1 text-[11px] font-black text-[#F5C451] px-1">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.playClick();
+                  handleSwitchTurn();
+                }}
+                title="تبديل الدور النشط"
+                className={`px-2 py-1 rounded-lg border text-[10px] sm:text-[11px] font-black flex items-center gap-1 cursor-pointer transition-colors ${
+                  state.activeTurn === 'red'
+                    ? 'bg-rose-500/15 border-rose-400/40 text-rose-200 hover:bg-rose-500/25'
+                    : 'bg-blue-500/15 border-blue-400/40 text-blue-200 hover:bg-blue-500/25'
+                }`}
+              >
+                <ArrowLeftRight className="w-3 h-3" />
+                <span>
+                  الدور: {state.activeTurn === 'red' ? state.redTeamName : state.blueTeamName}
+                </span>
+              </button>
+
+              <div className="hidden xl:flex items-center gap-1 text-[11px] font-black text-[#F5C451] px-1">
                 <Crown className="w-3.5 h-3.5" />
                 <span>{leaderLabel}</span>
               </div>
 
-              <div className="flex items-center gap-2 px-2.5 py-1 rounded-xl bg-[#2563EB]/20 border border-blue-500/45">
+              <div
+                className={`flex items-center gap-2 px-2.5 py-1 rounded-xl border ${
+                  state.activeTurn === 'blue'
+                    ? 'bg-[#2563EB]/30 border-blue-400 ring-1 ring-blue-400/60'
+                    : 'bg-[#2563EB]/15 border-blue-500/40'
+                }`}
+              >
                 <span className="text-xs font-black text-blue-200 hidden sm:inline">
                   {state.blueTeamName}
                 </span>
@@ -413,9 +815,9 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
                 type="button"
                 onClick={onToggleSound}
                 className="p-2 rounded-xl bg-white/8 hover:bg-white/15 border border-white/12 text-white cursor-pointer"
-                aria-label={soundEnabled ? 'كتم الصوت' : 'تفعيل الصوت'}
+                aria-label={settings.soundEnabled ? 'كتم الصوت' : 'تفعيل الصوت'}
               >
-                {soundEnabled ? (
+                {settings.soundEnabled ? (
                   <Volume2 className="w-4 h-4 text-cyan-300" />
                 ) : (
                   <VolumeX className="w-4 h-4 text-slate-400" />
@@ -518,6 +920,7 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
         {state.currentStage === 'opening' && (
           <Case02OpeningStage
+            showStageInfoBar={settings.showStageInfoBar}
             onStartInvestigation={() => advanceToStage('evidence_room')}
           />
         )}
@@ -527,13 +930,23 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
             redTeamName={state.redTeamName}
             blueTeamName={state.blueTeamName}
             questionPool={questionPool}
-            curriculumLocksEnabled={state.curriculumLocksEnabled}
+            sessionUsedIds={sessionUsedIds}
+            questionOrderMode={settings.questionOrderMode}
+            activeTurn={state.activeTurn}
+            turnSwitchMode={settings.turnSwitchMode}
+            questionPoints={settings.questionPoints}
+            evidenceUnlockBonus={settings.evidenceUnlockBonus}
+            curriculumLocksEnabled={effectiveCurriculumLocks}
             unlockedEvidenceIds={state.unlockedEvidenceIds}
             evidenceUnlockedByTeam={state.evidenceUnlockedByTeam}
+            evidenceBonusAwardedIds={state.evidenceBonusAwardedIds}
             discoveredHotspotIds={state.discoveredHotspotIds}
             inspectedEvidenceIds={state.inspectedEvidenceIds}
             listenedAudioClip={state.listenedAudioClip}
             evidenceNotes={state.evidenceNotes}
+            onConsumeQuestionId={onConsumeQuestionId}
+            onAwardCurriculumQuestionScore={handleAwardCurriculumQuestionScore}
+            onSwitchTurn={handleSwitchTurn}
             onInspectEvidence={handleInspectEvidence}
             onUnlockEvidence={handleUnlockEvidence}
             onDiscoverHotspot={handleDiscoverHotspot}
@@ -547,9 +960,24 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
 
         {state.currentStage === 'interrogations' && (
           <Case02InterrogationsStage
+            redTeamName={state.redTeamName}
+            blueTeamName={state.blueTeamName}
             inspectedEvidenceIds={state.inspectedEvidenceIds}
             askedQuestionIds={state.askedQuestionIds}
             confrontedPairs={state.confrontedPairs}
+            interrogationNotes={state.interrogationNotes}
+            interrogationChallengesCompleted={state.interrogationChallengesCompleted}
+            enableInterrogationQuestions={settings.enableInterrogationQuestions}
+            questionPool={questionPool}
+            sessionUsedIds={sessionUsedIds}
+            questionOrderMode={settings.questionOrderMode}
+            activeTurn={state.activeTurn}
+            turnSwitchMode={settings.turnSwitchMode}
+            questionPoints={settings.questionPoints}
+            onConsumeQuestionId={onConsumeQuestionId}
+            onCompleteInterrogationChallenge={handleCompleteInterrogationChallenge}
+            onSwitchTurn={handleSwitchTurn}
+            onUpdateInterrogationNote={handleUpdateInterrogationNote}
             onAskQuestion={handleAskQuestion}
             onConfrontWithEvidence={handleConfrontWithEvidence}
             onContinueToBoard={() => advanceToStage('evidence_board')}
@@ -563,6 +991,14 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
             boardLinks={state.boardLinks}
             timelineOrder={state.timelineOrder}
             timelineVerified={state.timelineVerified}
+            questionPool={questionPool}
+            sessionUsedIds={sessionUsedIds}
+            questionOrderMode={settings.questionOrderMode}
+            activeTurn={state.activeTurn}
+            analysisPoints={settings.analysisPoints}
+            stage4BonusQuestionUsed={state.stage4BonusQuestionUsed}
+            onConsumeQuestionId={onConsumeQuestionId}
+            onCompleteStage4Challenge={handleCompleteStage4Challenge}
             onAddBoardLink={handleAddBoardLink}
             onRemoveBoardLink={handleRemoveBoardLink}
             onUpdateTimelineOrder={handleUpdateTimelineOrder}
@@ -574,8 +1010,11 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
           <Case02ConfrontationAndRevealStage
             redTeamName={state.redTeamName}
             blueTeamName={state.blueTeamName}
-            redScore={state.redScore}
-            blueScore={state.blueScore}
+            redBreakdown={state.redBreakdown}
+            blueBreakdown={state.blueBreakdown}
+            tieBreakerRule={settings.tieBreakerRule}
+            timelineVerified={state.timelineVerified}
+            confrontedSuspects={confrontedSuspects}
             redTheory={state.redTheory}
             blueTheory={state.blueTheory}
             revealTriggered={state.revealTriggered}
@@ -597,7 +1036,7 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
         </p>
       </footer>
 
-      {/* Team Roles & 3 Tactical Lifelines Modal */}
+      {/* Team Roles & Tactical Lifelines Modal */}
       {rolesDrawerOpen && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-md flex items-center justify-center p-3 sm:p-5">
           <div className="w-full max-w-4xl max-h-[90vh] rounded-3xl bg-[#0B1222] border border-cyan-400/35 shadow-2xl flex flex-col overflow-hidden">
@@ -607,7 +1046,7 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
                 <div>
                   <h3 className="text-lg font-black text-white">توزيع أدوار الفريقين وبطاقات المساعدة</h3>
                   <p className="text-xs text-slate-400">
-                    نظم مشاركة جميع الطلاب داخل الفريق واستخدم 3 بطاقات تكتيكية لكل فريق
+                    نظم مشاركة جميع الطلاب داخل الفريق واستخدم بطاقات المساعدة التكتيكية المفعّلة لكل فريق
                   </p>
                 </div>
               </div>
@@ -630,6 +1069,7 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
                     team: 'red' as TeamId,
                     name: state.redTeamName,
                     roles: state.redRoles,
+                    settingsMembers: settings.redMembers,
                     used: state.redLifelinesUsed,
                     border: 'border-rose-500/45',
                     badge: 'bg-[#E11D48]',
@@ -638,85 +1078,114 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
                     team: 'blue' as TeamId,
                     name: state.blueTeamName,
                     roles: state.blueRoles,
+                    settingsMembers: settings.blueMembers,
                     used: state.blueLifelinesUsed,
                     border: 'border-blue-500/45',
                     badge: 'bg-[#2563EB]',
                   },
                 ] as const
-              ).map((t) => (
-                <div
-                  key={t.team}
-                  className={`rounded-2xl bg-[#0F172A] border p-4 space-y-4 ${t.border}`}
-                >
-                  <div className="flex items-center justify-between">
-                    <span className={`px-3 py-1 rounded-xl text-xs font-black text-white ${t.badge}`}>
-                      {t.name}
-                    </span>
-                    <span className="text-xs font-bold text-slate-400">
-                      المتبقي: {3 - t.used.length} / 3 بطاقات
-                    </span>
-                  </div>
+              ).map((t) => {
+                const usedEnabledCount = activeLifelines.filter((ll) =>
+                  t.used.includes(ll.id)
+                ).length;
 
-                  {/* 4 Student Roles */}
-                  <div className="space-y-2">
-                    <div className="text-xs font-black text-cyan-300">أدوار الطلاب داخل الفريق</div>
-                    {CASE_02_TEAM_ROLES_META.map((role) => (
-                      <div key={role.key} className="space-y-1">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="font-black text-white">{role.titleAr}</span>
-                          <span className="text-slate-400">{role.hintAr}</span>
-                        </div>
-                        <input
-                          type="text"
-                          value={t.roles[role.key]}
-                          onChange={(e) => handleUpdateRole(t.team, role.key, e.target.value)}
-                          placeholder={`اسم الطالب (${role.titleAr})...`}
-                          className="w-full rounded-xl bg-[#080D1B] border border-white/15 px-3 py-1.5 text-xs text-white"
-                        />
-                      </div>
-                    ))}
-                  </div>
-
-                  {/* 3 Tactical Lifelines */}
-                  <div className="space-y-2 pt-2 border-t border-white/10">
-                    <div className="text-xs font-black text-[#F5C451] flex items-center gap-1.5">
-                      <Sparkles className="w-3.5 h-3.5" />
-                      <span>بطاقات المساعدة التكتيكية</span>
+                return (
+                  <div
+                    key={t.team}
+                    className={`rounded-2xl bg-[#0F172A] border p-4 space-y-4 ${t.border}`}
+                  >
+                    <div className="flex items-center justify-between">
+                      <span
+                        className={`px-3 py-1 rounded-xl text-xs font-black text-white ${t.badge}`}
+                      >
+                        {t.name}
+                      </span>
+                      <span className="text-xs font-bold text-slate-400 tabular-nums">
+                        {settings.enableLifelines
+                          ? `المتبقي: ${Math.max(0, activeLifelines.length - usedEnabledCount)} / ${activeLifelines.length} بطاقات`
+                          : 'المساعدات معطّلة'}
+                      </span>
                     </div>
-                    {CASE_02_LIFELINES.map((ll) => {
-                      const isUsed = t.used.includes(ll.id);
-                      return (
-                        <button
-                          key={ll.id}
-                          type="button"
-                          disabled={isUsed}
-                          onClick={() => handleUseLifeline(t.team, ll.id)}
-                          className={`w-full text-right p-3 rounded-xl border transition-all flex items-start justify-between gap-2 ${
-                            isUsed
-                              ? 'bg-[#080D1B]/60 border-white/5 opacity-55 cursor-not-allowed'
-                              : 'bg-[#080D1B] hover:bg-amber-950/35 border-white/15 hover:border-[#F5C451]/60 cursor-pointer'
-                          }`}
-                        >
-                          <div>
-                            <div className="text-xs font-black text-white">{ll.titleAr}</div>
-                            <div className="text-[11px] text-slate-400 mt-0.5">{ll.effectAr}</div>
+
+                    {/* 4 Student Roles */}
+                    <div className="space-y-2">
+                      <div className="text-xs font-black text-cyan-300">أدوار الطلاب داخل الفريق</div>
+                      {CASE_02_TEAM_ROLES_META.map((role) => {
+                        const mappedKey = ROLE_KEY_TO_SETTINGS_KEY[role.key];
+                        const customTitle =
+                          settings.roleTitles?.[mappedKey]?.trim() || role.titleAr;
+                        const currentVal =
+                          t.roles[role.key] || t.settingsMembers?.[mappedKey] || '';
+                        return (
+                          <div key={role.key} className="space-y-1">
+                            <div className="flex items-center justify-between text-[11px]">
+                              <span className="font-black text-white">{customTitle}</span>
+                              <span className="text-slate-400">{role.hintAr}</span>
+                            </div>
+                            <input
+                              type="text"
+                              value={currentVal}
+                              onChange={(e) =>
+                                handleUpdateRole(t.team, role.key, e.target.value)
+                              }
+                              placeholder={`اسم الطالب (${customTitle})...`}
+                              className="w-full rounded-xl bg-[#080D1B] border border-white/15 px-3 py-1.5 text-xs text-white"
+                            />
                           </div>
-                          {isUsed ? (
-                            <span className="px-2 py-0.5 rounded-lg bg-white/10 text-[10px] font-black text-slate-300 shrink-0 flex items-center gap-1">
-                              <CheckCircle2 className="w-3 h-3" />
-                              <span>مستخدمة</span>
-                            </span>
-                          ) : (
-                            <span className="px-2 py-0.5 rounded-lg bg-[#F5C451]/20 text-[10px] font-black text-[#F5C451] shrink-0">
-                              تفعيل
-                            </span>
-                          )}
-                        </button>
-                      );
-                    })}
+                        );
+                      })}
+                    </div>
+
+                    {/* Tactical Lifelines */}
+                    <div className="space-y-2 pt-2 border-t border-white/10">
+                      <div className="text-xs font-black text-[#F5C451] flex items-center gap-1.5">
+                        <Sparkles className="w-3.5 h-3.5" />
+                        <span>بطاقات المساعدة التكتيكية</span>
+                      </div>
+
+                      {!settings.enableLifelines || activeLifelines.length === 0 ? (
+                        <div className="rounded-xl bg-[#080D1B] border border-white/10 p-3 text-xs text-slate-400 font-semibold">
+                          بطاقات المساعدة معطّلة حاليًا من إعدادات لوحة المعلم.
+                        </div>
+                      ) : (
+                        activeLifelines.map((ll) => {
+                          const isUsed = t.used.includes(ll.id);
+                          return (
+                            <button
+                              key={ll.id}
+                              type="button"
+                              disabled={isUsed}
+                              onClick={() => handleUseLifeline(t.team, ll.id)}
+                              className={`w-full text-right p-3 rounded-xl border transition-all flex items-start justify-between gap-2 ${
+                                isUsed
+                                  ? 'bg-[#080D1B]/60 border-white/5 opacity-55 cursor-not-allowed'
+                                  : 'bg-[#080D1B] hover:bg-amber-950/35 border-white/15 hover:border-[#F5C451]/60 cursor-pointer'
+                              }`}
+                            >
+                              <div>
+                                <div className="text-xs font-black text-white">{ll.titleAr}</div>
+                                <div className="text-[11px] text-slate-400 mt-0.5">
+                                  {ll.effectAr}
+                                </div>
+                              </div>
+                              {isUsed ? (
+                                <span className="px-2 py-0.5 rounded-lg bg-white/10 text-[10px] font-black text-slate-300 shrink-0 flex items-center gap-1">
+                                  <CheckCircle2 className="w-3 h-3" />
+                                  <span>مستخدمة</span>
+                                </span>
+                              ) : (
+                                <span className="px-2 py-0.5 rounded-lg bg-[#F5C451]/20 text-[10px] font-black text-[#F5C451] shrink-0">
+                                  تفعيل
+                                </span>
+                              )}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </div>
         </div>
@@ -725,21 +1194,41 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
       {/* Secret Game Master Panel */}
       <Case02GameMasterPanel
         isOpen={gmOpen}
-        state={state}
+        state={{
+          ...state,
+          curriculumLocksEnabled: effectiveCurriculumLocks,
+        }}
+        trueAnswerBonus={settings.trueAnswerBonus}
+        showStageInfoBar={settings.showStageInfoBar}
         timerSeconds={timerSeconds}
         timerRunning={timerRunning}
         onClose={() => setGmOpen(false)}
         onAuthenticateGm={(authenticated) =>
           commitState((prev) => ({ ...prev, gmAuthenticated: authenticated }))
         }
-        onUpdateTeamNames={(redName, blueName) =>
+        onUpdateGmPin={(nextPin) =>
+          commitState((prev) => ({ ...prev, gmPin: nextPin }))
+        }
+        onToggleStageInfoBar={() =>
+          onUpdateSettings({
+            ...settings,
+            showStageInfoBar: !settings.showStageInfoBar,
+          })
+        }
+        onUpdateTeamNames={(redName, blueName) => {
           commitState((prev) => ({
             ...prev,
             redTeamName: redName,
             blueTeamName: blueName,
-          }))
-        }
+          }));
+          onUpdateSettings({
+            ...settings,
+            redTeamName: redName,
+            blueTeamName: blueName,
+          });
+        }}
         onAwardPoints={handleAwardPoints}
+        onAwardTrueTheoryBonus={handleAwardTrueTheoryBonus}
         onJumpToStage={(stageId) => advanceToStage(stageId, true)}
         onStartTimer={(seconds) => {
           setTimerSeconds(seconds);
@@ -753,9 +1242,13 @@ export const Case02Workspace: React.FC<Case02WorkspaceProps> = ({
         onBroadcastTwist={(twist: Case02PlotTwist | null) =>
           commitState((prev) => ({ ...prev, activePlotTwist: twist }))
         }
-        onToggleCurriculumLocks={(enabled) =>
-          commitState((prev) => ({ ...prev, curriculumLocksEnabled: enabled }))
-        }
+        onToggleCurriculumLocks={(enabled) => {
+          commitState((prev) => ({ ...prev, curriculumLocksEnabled: enabled }));
+          onUpdateSettings({
+            ...settings,
+            enableCase02CurriculumLocks: enabled,
+          });
+        }}
         onUnlockAllEvidence={() =>
           commitState((prev) => ({
             ...prev,

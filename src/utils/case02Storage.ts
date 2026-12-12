@@ -1,5 +1,6 @@
 import { CASE_02_DEFAULT_TIMELINE_ORDER } from '../data/case02';
 import { Case02State } from '../types/case02';
+import { createEmptyBreakdown } from './storage';
 
 const CASE02_STORAGE_KEY = 'smart_detective_case02_v1';
 const IDB_NAME = 'smart_detective_db';
@@ -12,23 +13,30 @@ export function createInitialCase02State(
   return {
     currentStage: 'opening',
     unlockedStageIndex: 0,
+    activeTurn: 'red',
     redTeamName: redTeamName.trim() || 'الفريق الأحمر',
     blueTeamName: blueTeamName.trim() || 'الفريق الأزرق',
     redScore: 0,
     blueScore: 0,
+    redBreakdown: createEmptyBreakdown(),
+    blueBreakdown: createEmptyBreakdown(),
     scoreHistory: [],
     inspectedEvidenceIds: [],
     curriculumLocksEnabled: true,
     unlockedEvidenceIds: ['ev01', 'ev02', 'ev04', 'ev05'],
     evidenceUnlockedByTeam: {},
+    evidenceBonusAwardedIds: [],
     discoveredHotspotIds: [],
     listenedAudioClip: false,
     evidenceNotes: {},
     askedQuestionIds: {},
     confrontedPairs: {},
+    interrogationNotes: {},
+    interrogationChallengesCompleted: [],
     boardLinks: [],
     timelineOrder: [...CASE_02_DEFAULT_TIMELINE_ORDER],
     timelineVerified: false,
+    stage4BonusQuestionUsed: false,
     redLifelinesUsed: [],
     blueLifelinesUsed: [],
     redRoles: {
@@ -58,7 +66,10 @@ export function createInitialCase02State(
       whatWasRealGoal: '',
       locked: false,
     },
+    redTrueTheoryBonusAwarded: false,
+    blueTrueTheoryBonusAwarded: false,
     revealTriggered: false,
+    matchRecorded: false,
     gmAuthenticated: false,
     gmPin: '2025',
     updatedAt: Date.now(),
@@ -95,11 +106,21 @@ function sanitizeCase02State(
 ): Case02State {
   const base = createInitialCase02State(redTeamName, blueTeamName);
   if (!raw || typeof raw !== 'object') return base;
+  const fallbackRedBd = raw.redBreakdown
+    ? { ...base.redBreakdown, ...raw.redBreakdown }
+    : { ...base.redBreakdown, manualPoints: typeof raw.redScore === 'number' ? raw.redScore : 0 };
+  const fallbackBlueBd = raw.blueBreakdown
+    ? { ...base.blueBreakdown, ...raw.blueBreakdown }
+    : { ...base.blueBreakdown, manualPoints: typeof raw.blueScore === 'number' ? raw.blueScore : 0 };
+
   return {
     ...base,
     ...raw,
+    activeTurn: raw.activeTurn === 'blue' ? 'blue' : 'red',
     redTeamName: raw.redTeamName || base.redTeamName,
     blueTeamName: raw.blueTeamName || base.blueTeamName,
+    redBreakdown: fallbackRedBd,
+    blueBreakdown: fallbackBlueBd,
     scoreHistory: Array.isArray(raw.scoreHistory) ? raw.scoreHistory : [],
     inspectedEvidenceIds: Array.isArray(raw.inspectedEvidenceIds)
       ? raw.inspectedEvidenceIds
@@ -112,23 +133,34 @@ function sanitizeCase02State(
       ? raw.unlockedEvidenceIds
       : base.unlockedEvidenceIds,
     evidenceUnlockedByTeam: raw.evidenceUnlockedByTeam ?? {},
+    evidenceBonusAwardedIds: Array.isArray(raw.evidenceBonusAwardedIds)
+      ? raw.evidenceBonusAwardedIds
+      : [],
     discoveredHotspotIds: Array.isArray(raw.discoveredHotspotIds)
       ? raw.discoveredHotspotIds
       : [],
     evidenceNotes: raw.evidenceNotes ?? {},
     askedQuestionIds: raw.askedQuestionIds ?? {},
     confrontedPairs: raw.confrontedPairs ?? {},
+    interrogationNotes: raw.interrogationNotes ?? {},
+    interrogationChallengesCompleted: Array.isArray(raw.interrogationChallengesCompleted)
+      ? raw.interrogationChallengesCompleted
+      : [],
     boardLinks: Array.isArray(raw.boardLinks) ? raw.boardLinks : [],
     timelineOrder:
       Array.isArray(raw.timelineOrder) && raw.timelineOrder.length === CASE_02_DEFAULT_TIMELINE_ORDER.length
         ? raw.timelineOrder
         : [...CASE_02_DEFAULT_TIMELINE_ORDER],
+    stage4BonusQuestionUsed: Boolean(raw.stage4BonusQuestionUsed),
     redLifelinesUsed: Array.isArray(raw.redLifelinesUsed) ? raw.redLifelinesUsed : [],
     blueLifelinesUsed: Array.isArray(raw.blueLifelinesUsed) ? raw.blueLifelinesUsed : [],
     redRoles: { ...base.redRoles, ...(raw.redRoles ?? {}) },
     blueRoles: { ...base.blueRoles, ...(raw.blueRoles ?? {}) },
     redTheory: { ...base.redTheory, ...(raw.redTheory ?? {}) },
     blueTheory: { ...base.blueTheory, ...(raw.blueTheory ?? {}) },
+    redTrueTheoryBonusAwarded: Boolean(raw.redTrueTheoryBonusAwarded),
+    blueTrueTheoryBonusAwarded: Boolean(raw.blueTrueTheoryBonusAwarded),
+    matchRecorded: Boolean(raw.matchRecorded),
     gmPin: typeof raw.gmPin === 'string' && raw.gmPin.trim() ? raw.gmPin : base.gmPin,
   };
 }

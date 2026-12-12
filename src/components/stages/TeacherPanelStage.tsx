@@ -567,6 +567,166 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
               </p>
             </div>
 
+            {/* Question Order & Turn Switching */}
+            <div className="grid grid-cols-2 gap-2.5 pt-1">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-white/80">ترتيب الأسئلة</label>
+                <select
+                  value={settings.questionOrderMode}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      questionOrderMode: e.target.value as 'random' | 'sequential',
+                    })
+                  }
+                  className="w-full px-2.5 py-2 rounded-xl bg-[#10172A] border border-white/20 text-xs font-bold text-white cursor-pointer"
+                >
+                  <option value="random">عشوائي (دون تكرار)</option>
+                  <option value="sequential">وفق ترتيب البنك</option>
+                </select>
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-white/80">نظام تبديل الدور</label>
+                <select
+                  value={settings.turnSwitchMode}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      turnSwitchMode: e.target.value as 'auto' | 'manual',
+                    })
+                  }
+                  className="w-full px-2.5 py-2 rounded-xl bg-[#10172A] border border-white/20 text-xs font-bold text-white cursor-pointer"
+                >
+                  <option value="auto">تبادل تلقائي</option>
+                  <option value="manual">يدوي من المعلم</option>
+                </select>
+              </div>
+            </div>
+
+            {/* Unified Scoring Configuration */}
+            <div className="grid grid-cols-2 gap-2.5">
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-white/80">نقاط السؤال الصحيح</label>
+                <input
+                  type="number"
+                  min={1}
+                  max={20}
+                  value={settings.questionPoints}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      questionPoints: Math.max(1, Number(e.target.value) || 1),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-[#10172A] border border-white/20 text-white font-bold text-sm tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-white/80">مكافأة فتح الدليل</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={settings.evidenceUnlockBonus}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      evidenceUnlockBonus: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-[#10172A] border border-white/20 text-white font-bold text-sm tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-white/80">نقاط التحليل والربط</label>
+                <input
+                  type="number"
+                  min={0}
+                  max={20}
+                  value={settings.analysisPoints}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      analysisPoints: Math.max(0, Number(e.target.value) || 0),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-[#10172A] border border-white/20 text-white font-bold text-sm tabular-nums"
+                />
+              </div>
+              <div className="space-y-1">
+                <label className="block text-xs font-bold text-white/80">مكافأة الجاني/الحل</label>
+                <input
+                  type="number"
+                  min={5}
+                  max={50}
+                  value={settings.trueAnswerBonus}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      trueAnswerBonus: Math.max(0, Number(e.target.value) || 20),
+                    })
+                  }
+                  className="w-full px-3 py-2 rounded-xl bg-[#10172A] border border-white/20 text-[#F5C451] font-black text-sm tabular-nums"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 gap-2 pt-1 text-xs">
+              <label className="flex items-center justify-between gap-2 bg-[#10172A] px-3 py-2 rounded-xl border border-white/10 cursor-pointer">
+                <span className="font-bold text-white/85">تفعيل وسائل المساعدة التكتيكية</span>
+                <input
+                  type="checkbox"
+                  checked={settings.enableLifelines}
+                  onChange={(e) =>
+                    onUpdateSettings({ ...settings, enableLifelines: e.target.checked })
+                  }
+                  className="accent-[#F5C451] w-4 h-4"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 bg-[#10172A] px-3 py-2 rounded-xl border border-white/10 cursor-pointer">
+                <span className="font-bold text-white/85">أسئلة تحدي الاستجواب (بنك الأسئلة)</span>
+                <input
+                  type="checkbox"
+                  checked={settings.enableInterrogationQuestions}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      enableInterrogationQuestions: e.target.checked,
+                    })
+                  }
+                  className="accent-[#F5C451] w-4 h-4"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 bg-[#10172A] px-3 py-2 rounded-xl border border-white/10 cursor-pointer">
+                <span className="font-bold text-white/85">أقفال الأدلة المعرفية (القضية 2)</span>
+                <input
+                  type="checkbox"
+                  checked={settings.enableCase02CurriculumLocks}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      enableCase02CurriculumLocks: e.target.checked,
+                    })
+                  }
+                  className="accent-[#F5C451] w-4 h-4"
+                />
+              </label>
+              <label className="flex items-center justify-between gap-2 bg-[#10172A] px-3 py-2 rounded-xl border border-white/10 cursor-pointer">
+                <span className="font-bold text-white/85">إظهار معلومات المرحلة للطلاب</span>
+                <input
+                  type="checkbox"
+                  checked={settings.showStageInfoBar}
+                  onChange={(e) =>
+                    onUpdateSettings({
+                      ...settings,
+                      showStageInfoBar: e.target.checked,
+                    })
+                  }
+                  className="accent-[#F5C451] w-4 h-4"
+                />
+              </label>
+            </div>
+
             <div className="space-y-2">
               <label className="block text-sm font-bold text-white/85">
                 العدد الافتراضي للإجابات عند إضافة سؤال

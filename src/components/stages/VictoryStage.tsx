@@ -1,9 +1,10 @@
 import React, { useEffect } from 'react';
 import { motion } from 'motion/react';
-import { Award, Home, RotateCcw, Scale, Star, Trophy } from 'lucide-react';
+import { Award, Home, Printer, RotateCcw, Scale, Star, Trophy } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
-import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
-import { TeamAccusation } from '../../types/game';
+import { getCaseSuspect, getInvestigationEvidence } from '../../data/case01';
+import { TeamAccusation, TeamScoreBreakdown, TieBreakerRule } from '../../types/game';
+import { computeEarnedBadges, resolveCompetitiveWinner } from '../../utils/questionBank';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
@@ -11,8 +12,9 @@ interface VictoryStageProps {
   missionTitle: string;
   redTeamName: string;
   blueTeamName: string;
-  redScore: number;
-  blueScore: number;
+  redBreakdown: TeamScoreBreakdown;
+  blueBreakdown: TeamScoreBreakdown;
+  tieBreakerRule: TieBreakerRule;
   redStars: number;
   blueStars: number;
   redAccusation: TeamAccusation | null;
@@ -23,12 +25,42 @@ interface VictoryStageProps {
 
 const CONFETTI_COLORS = ['#F5C451', '#10B981', '#E11D48', '#2563EB', '#A855F7', '#FFFFFF'];
 
+function BreakdownRows({ breakdown }: { breakdown: TeamScoreBreakdown }) {
+  return (
+    <div className="w-full pt-2 border-t border-white/10 space-y-1.5 text-xs font-bold text-white/85 tabular-nums">
+      <div className="flex items-center justify-between">
+        <span className="text-white/65">نقاط الأسئلة</span>
+        <span>+{breakdown.questionPoints}</span>
+      </div>
+      <div className="flex items-center justify-between">
+        <span className="text-white/65">مكافأة الأدلة</span>
+        <span>+{breakdown.evidenceBonus}</span>
+      </div>
+      <div className="flex items-center justify-between">
+        <span className="text-white/65">نقاط التحليل</span>
+        <span>+{breakdown.analysisPoints}</span>
+      </div>
+      {breakdown.manualPoints !== 0 && (
+        <div className="flex items-center justify-between">
+          <span className="text-white/65">تعديل المعلم</span>
+          <span>{breakdown.manualPoints > 0 ? `+${breakdown.manualPoints}` : breakdown.manualPoints}</span>
+        </div>
+      )}
+      <div className="flex items-center justify-between text-[#34D399] font-black">
+        <span>مكافأة الجاني الحقيقي</span>
+        <span>+{breakdown.trueAnswerBonus}</span>
+      </div>
+    </div>
+  );
+}
+
 export const VictoryStage: React.FC<VictoryStageProps> = ({
   missionTitle,
   redTeamName,
   blueTeamName,
-  redScore,
-  blueScore,
+  redBreakdown,
+  blueBreakdown,
+  tieBreakerRule,
   redStars,
   blueStars,
   redAccusation,
@@ -36,28 +68,13 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
   onPlayAgain,
   onBackToMenu,
 }) => {
-  const culpritId = CASE_01_ROYAL_JEWEL.case_truth.culprit_id;
-  const accusationBonus = CASE_01_ROYAL_JEWEL.scoring.correct_accusation_points;
-  const redBonus = redAccusation?.suspectId === culpritId ? accusationBonus : 0;
-  const blueBonus = blueAccusation?.suspectId === culpritId ? accusationBonus : 0;
-
-  const redTotal = redScore + redBonus;
-  const blueTotal = blueScore + blueBonus;
-
-  // Tie-breaker: highest_question_score_then_correct_accusation
-  let isDraw = false;
-  let winner: 'red' | 'blue' = 'red';
-  if (redTotal !== blueTotal) {
-    winner = redTotal > blueTotal ? 'red' : 'blue';
-  } else if (redScore !== blueScore) {
-    winner = redScore > blueScore ? 'red' : 'blue';
-  } else if (redBonus !== blueBonus) {
-    winner = redBonus > blueBonus ? 'red' : 'blue';
-  } else {
-    isDraw = true;
-  }
-
+  const result = resolveCompetitiveWinner(redBreakdown, blueBreakdown, tieBreakerRule);
+  const isDraw = result.winner === 'draw';
+  const winner: 'red' | 'blue' = result.winner === 'blue' ? 'blue' : 'red';
   const winnerName = winner === 'red' ? redTeamName : blueTeamName;
+
+  const redBadges = computeEarnedBadges(redBreakdown, blueBreakdown);
+  const blueBadges = computeEarnedBadges(blueBreakdown, redBreakdown);
 
   useEffect(() => {
     if (isDraw) {
@@ -67,12 +84,19 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
     }
   }, [isDraw]);
 
+  const tieBreakerLabel =
+    tieBreakerRule === 'correct_culprit_first'
+      ? 'تم الحسم وفق قاعدة: الإجابة الصحيحة أولاً'
+      : tieBreakerRule === 'highest_question_score'
+        ? 'تم الحسم وفق قاعدة: أعلى نقاط في الأسئلة'
+        : 'تعادل تام — تقاسم البطولة';
+
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col justify-center items-center px-4 md:px-10 py-8 overflow-hidden">
       <div className="absolute inset-0 detective-grid-overlay pointer-events-none" />
 
       {/* Celebratory Confetti Particles (CSS/Motion only, zero external libs) */}
-      <div className="absolute inset-0 pointer-events-none overflow-hidden">
+      <div className="absolute inset-0 pointer-events-none overflow-hidden print:hidden">
         {Array.from({ length: 28 }).map((_, i) => {
           const left = `${(i * 37) % 100}%`;
           const delay = (i % 7) * 0.25;
@@ -128,10 +152,13 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
           <p className="text-white/75 text-base md:text-lg font-bold">
             مهمة «{missionTitle}» — نجح المحققون في كشف الحقيقة الكاملة!
           </p>
+          {result.tieBreakApplied && (
+            <p className="text-xs sm:text-sm font-black text-[#F5C451]">{tieBreakerLabel}</p>
+          )}
         </motion.div>
 
         {/* Lead Detective & Team Final Scoreboard */}
-        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-center">
+        <div className="w-full grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
           {/* Red Team Score */}
           <motion.div
             initial={{ opacity: 0, x: 30 }}
@@ -149,15 +176,24 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
                 <span>المركز الأول · بطل القضية</span>
               </div>
             )}
-            <DetectiveImage src={GAME_ASSETS.redTeam} alt={redTeamName} className="h-36 md:h-44 w-auto" />
+            <DetectiveImage src={GAME_ASSETS.redTeam} alt={redTeamName} className="h-32 md:h-40 w-auto" />
             <h3 className="text-2xl font-black text-white">{redTeamName}</h3>
-            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{redTotal}</div>
-            <p className="text-sm font-bold text-white/80 tabular-nums">
-              نقاط الأسئلة: {redScore} · اتهام صحيح: +{redBonus}
-            </p>
-            <div className="flex flex-wrap justify-center gap-1">
+            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{result.redTotal}</div>
+            {redAccusation && (
+              <p className="text-xs font-bold text-white/75">
+                الاتهام: {getCaseSuspect(redAccusation.suspectId)?.name_ar ?? '—'} ·{' '}
+                {getInvestigationEvidence(redAccusation.evidenceId)?.title_ar ?? '—'}
+              </p>
+            )}
+            <BreakdownRows breakdown={redBreakdown} />
+            {redBadges.length > 0 && (
+              <p className="text-xs font-black text-[#FDE68A] pt-1">
+                الأوسمة: {redBadges.join(' · ')}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-center gap-1 pt-1">
               {Array.from({ length: Math.min(redStars, 10) }).map((_, idx) => (
-                <Star key={idx} className="w-5 h-5 text-[#F5C451] fill-[#F5C451]" />
+                <Star key={idx} className="w-4 h-4 text-[#F5C451] fill-[#F5C451]" />
               ))}
             </div>
           </motion.div>
@@ -167,7 +203,7 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
             initial={{ opacity: 0, y: 20 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: 0.25 }}
-            className="lg:col-span-4 flex flex-col items-center text-center gap-3"
+            className="lg:col-span-4 flex flex-col items-center justify-center text-center gap-3"
           >
             <div className="relative">
               <div className="absolute -inset-6 bg-[#F5C451]/15 blur-2xl rounded-full pointer-events-none" />
@@ -203,32 +239,53 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
                 <span>المركز الأول · بطل القضية</span>
               </div>
             )}
-            <DetectiveImage src={GAME_ASSETS.blueTeam} alt={blueTeamName} className="h-36 md:h-44 w-auto" />
+            <DetectiveImage src={GAME_ASSETS.blueTeam} alt={blueTeamName} className="h-32 md:h-40 w-auto" />
             <h3 className="text-2xl font-black text-white">{blueTeamName}</h3>
-            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{blueTotal}</div>
-            <p className="text-sm font-bold text-white/80 tabular-nums">
-              نقاط الأسئلة: {blueScore} · اتهام صحيح: +{blueBonus}
-            </p>
-            <div className="flex flex-wrap justify-center gap-1">
+            <div className="text-5xl font-black text-[#F5C451] tabular-nums">{result.blueTotal}</div>
+            {blueAccusation && (
+              <p className="text-xs font-bold text-white/75">
+                الاتهام: {getCaseSuspect(blueAccusation.suspectId)?.name_ar ?? '—'} ·{' '}
+                {getInvestigationEvidence(blueAccusation.evidenceId)?.title_ar ?? '—'}
+              </p>
+            )}
+            <BreakdownRows breakdown={blueBreakdown} />
+            {blueBadges.length > 0 && (
+              <p className="text-xs font-black text-[#93C5FD] pt-1">
+                الأوسمة: {blueBadges.join(' · ')}
+              </p>
+            )}
+            <div className="flex flex-wrap justify-center gap-1 pt-1">
               {Array.from({ length: Math.min(blueStars, 10) }).map((_, idx) => (
-                <Star key={idx} className="w-5 h-5 text-[#F5C451] fill-[#F5C451]" />
+                <Star key={idx} className="w-4 h-4 text-[#F5C451] fill-[#F5C451]" />
               ))}
             </div>
           </motion.div>
         </div>
 
         {/* Final Action Buttons */}
-        <div className="flex flex-col sm:flex-row items-center justify-center gap-4 pt-2">
+        <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-4 pt-2 print:hidden">
           <button
             type="button"
             onClick={() => {
               sfx.playTransition();
               onPlayAgain();
             }}
-            className="game-btn-gold flex items-center gap-3 px-8 py-4 rounded-2xl text-xl font-black cursor-pointer whitespace-nowrap"
+            className="game-btn-gold flex items-center gap-2.5 px-7 py-3.5 rounded-2xl text-lg font-black cursor-pointer whitespace-nowrap"
           >
-            <RotateCcw className="w-6 h-6" />
-            <span>PLAY AGAIN · العب مجدداً</span>
+            <RotateCcw className="w-5 h-5" />
+            <span>العب مجدداً</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              sfx.playClick();
+              window.print();
+            }}
+            className="flex items-center gap-2.5 px-6 py-3.5 rounded-2xl bg-[#19233D] hover:bg-[#233256] border border-white/20 text-base font-black text-white cursor-pointer whitespace-nowrap"
+          >
+            <Printer className="w-5 h-5 text-[#F5C451]" />
+            <span>طباعة التقرير النهائي</span>
           </button>
 
           <button
@@ -237,13 +294,14 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
               sfx.playClick();
               onBackToMenu();
             }}
-            className="game-btn-violet flex items-center gap-3 px-8 py-4 rounded-2xl text-xl font-black cursor-pointer whitespace-nowrap"
+            className="game-btn-violet flex items-center gap-2.5 px-7 py-3.5 rounded-2xl text-lg font-black cursor-pointer whitespace-nowrap"
           >
-            <Home className="w-6 h-6 text-[#F5C451]" />
-            <span>BACK TO MAIN MENU · القائمة الرئيسية</span>
+            <Home className="w-5 h-5 text-[#F5C451]" />
+            <span>القائمة الرئيسية</span>
           </button>
         </div>
       </div>
     </div>
   );
 };
+

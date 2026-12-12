@@ -32,21 +32,36 @@ import {
   Case02EvidenceItem,
   Case02EvidenceNote,
 } from '../../types/case02';
-import { Question, TeamId } from '../../types/game';
-import { shuffleQuestionOptions } from '../../utils/questionBank';
+import { Question, QuestionOrderMode, TeamId } from '../../types/game';
+import { drawNextSessionQuestion } from '../../utils/questionBank';
 import { sfx } from '../../utils/sfx';
 
 interface Case02EvidenceRoomStageProps {
   redTeamName: string;
   blueTeamName: string;
   questionPool: Question[];
+  sessionUsedIds: string[];
+  questionOrderMode: QuestionOrderMode;
+  activeTurn: TeamId;
+  turnSwitchMode: 'auto' | 'manual';
+  questionPoints: number;
+  evidenceUnlockBonus: number;
   curriculumLocksEnabled: boolean;
   unlockedEvidenceIds: Case02EvidenceId[];
   evidenceUnlockedByTeam: Partial<Record<Case02EvidenceId, TeamId>>;
+  evidenceBonusAwardedIds: Case02EvidenceId[];
   discoveredHotspotIds: string[];
   inspectedEvidenceIds: Case02EvidenceId[];
   listenedAudioClip: boolean;
   evidenceNotes: Partial<Record<Case02EvidenceId, Case02EvidenceNote>>;
+  onConsumeQuestionId: (id: string) => void;
+  onAwardCurriculumQuestionScore: (
+    team: TeamId,
+    questionPts: number,
+    evidenceId: Case02EvidenceId,
+    grantEvidenceBonus: boolean
+  ) => void;
+  onSwitchTurn: (team?: TeamId) => void;
   onInspectEvidence: (id: Case02EvidenceId) => void;
   onUnlockEvidence: (id: Case02EvidenceId, team: TeamId) => void;
   onDiscoverHotspot: (hotspotId: string) => void;
@@ -59,13 +74,23 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
   redTeamName,
   blueTeamName,
   questionPool,
+  sessionUsedIds,
+  questionOrderMode,
+  activeTurn,
+  turnSwitchMode,
+  questionPoints,
+  evidenceUnlockBonus,
   curriculumLocksEnabled,
   unlockedEvidenceIds,
   evidenceUnlockedByTeam,
+  evidenceBonusAwardedIds,
   discoveredHotspotIds,
   inspectedEvidenceIds,
   listenedAudioClip,
   evidenceNotes,
+  onConsumeQuestionId,
+  onAwardCurriculumQuestionScore,
+  onSwitchTurn,
   onInspectEvidence,
   onUnlockEvidence,
   onDiscoverHotspot,
@@ -87,10 +112,14 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
 
   // Curriculum Lock Challenge Modal state
   const [lockTargetEvidence, setLockTargetEvidence] = useState<Case02EvidenceItem | null>(null);
-  const [attemptingTeam, setAttemptingTeam] = useState<TeamId>('red');
+  const [attemptingTeam, setAttemptingTeam] = useState<TeamId>(activeTurn);
   const [lockQuestion, setLockQuestion] = useState<Question | null>(null);
   const [lockAnswerIdx, setLockAnswerIdx] = useState<number | null>(null);
   const [lockWrongAttempt, setLockWrongAttempt] = useState(false);
+
+  useEffect(() => {
+    setAttemptingTeam(activeTurn);
+  }, [activeTurn]);
 
   useEffect(() => {
     if (!selectedEvidence) return;
@@ -102,13 +131,15 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
   }, [selectedEvidence, evidenceNotes]);
 
   const pickFreshQuestion = (excludeId?: string): Question | null => {
-    if (!questionPool || questionPool.length === 0) return null;
-    const candidates =
-      questionPool.length > 1 && excludeId
-        ? questionPool.filter((q) => q.id !== excludeId)
-        : questionPool;
-    const raw = candidates[Math.floor(Math.random() * candidates.length)];
-    return shuffleQuestionOptions(raw);
+    const drawn = drawNextSessionQuestion(
+      questionPool,
+      sessionUsedIds,
+      questionOrderMode,
+      excludeId
+    );
+    if (!drawn) return null;
+    onConsumeQuestionId(drawn.question.id);
+    return drawn.question;
   };
 
   const isEvidenceLocked = (evId: Case02EvidenceId): boolean => {
@@ -122,12 +153,12 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
     if (isEvidenceLocked(ev.id)) {
       const q = pickFreshQuestion();
       if (!q) {
-        // If no questions exist at all, unlock safely
-        onUnlockEvidence(ev.id, 'red');
+        onUnlockEvidence(ev.id, attemptingTeam);
         onInspectEvidence(ev.id);
         setSelectedEvidence(ev);
         return;
       }
+      setAttemptingTeam(activeTurn);
       setLockTargetEvidence(ev);
       setLockQuestion(q);
       setLockAnswerIdx(null);
@@ -147,8 +178,18 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
       sfx.playCorrect();
       window.setTimeout(() => {
         const unlocked = lockTargetEvidence;
+        const canClaimBonus = !evidenceBonusAwardedIds.includes(unlocked.id);
+        onAwardCurriculumQuestionScore(
+          attemptingTeam,
+          Math.max(1, questionPoints || 1),
+          unlocked.id,
+          canClaimBonus
+        );
         onUnlockEvidence(unlocked.id, attemptingTeam);
         onInspectEvidence(unlocked.id);
+        if (turnSwitchMode === 'auto') {
+          onSwitchTurn(attemptingTeam === 'red' ? 'blue' : 'red');
+        }
         setLockTargetEvidence(null);
         setLockQuestion(null);
         setLockAnswerIdx(null);
@@ -165,6 +206,7 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
     sfx.playTransition();
     const otherTeam: TeamId = attemptingTeam === 'red' ? 'blue' : 'red';
     setAttemptingTeam(otherTeam);
+    onSwitchTurn(otherTeam);
     setLockQuestion(pickFreshQuestion(lockQuestion?.id));
     setLockAnswerIdx(null);
     setLockWrongAttempt(false);
@@ -496,12 +538,23 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
             <div className="p-5 sm:p-6 space-y-5">
               {/* Team Selector */}
               <div className="flex flex-wrap items-center justify-between gap-3 bg-[#080D1B] rounded-2xl p-3 border border-white/10">
-                <span className="text-xs font-black text-slate-300">الفريق المتحدّي الآن:</span>
+                <div className="space-y-0.5">
+                  <span className="text-xs font-black text-slate-300 block">الفريق المتحدّي الآن:</span>
+                  <span className="text-[11px] font-bold text-[#F5C451] tabular-nums">
+                    المكافأة: +{questionPoints} للسؤال
+                    {!evidenceBonusAwardedIds.includes(lockTargetEvidence.id) &&
+                      evidenceUnlockBonus > 0 &&
+                      ` · +${evidenceUnlockBonus} لفتح الدليل`}
+                  </span>
+                </div>
                 <div className="flex items-center gap-2">
                   <button
                     type="button"
                     disabled={lockAnswerIdx !== null}
-                    onClick={() => setAttemptingTeam('red')}
+                    onClick={() => {
+                      setAttemptingTeam('red');
+                      onSwitchTurn('red');
+                    }}
                     className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
                       attemptingTeam === 'red'
                         ? 'bg-[#E11D48] text-white'
@@ -513,7 +566,10 @@ export const Case02EvidenceRoomStage: React.FC<Case02EvidenceRoomStageProps> = (
                   <button
                     type="button"
                     disabled={lockAnswerIdx !== null}
-                    onClick={() => setAttemptingTeam('blue')}
+                    onClick={() => {
+                      setAttemptingTeam('blue');
+                      onSwitchTurn('blue');
+                    }}
                     className={`px-3.5 py-1.5 rounded-xl text-xs font-black cursor-pointer transition-colors ${
                       attemptingTeam === 'blue'
                         ? 'bg-[#2563EB] text-white'

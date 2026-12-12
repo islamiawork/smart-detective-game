@@ -1,4 +1,4 @@
-import { TeamId } from './game';
+import { TeamId, TeamScoreBreakdown } from './game';
 
 export type Case02StageId =
   | 'opening'
@@ -24,6 +24,7 @@ export type Case02ScoreTaskId =
   | 'spot_contradiction'
   | 'logical_deduction'
   | 'solve_case'
+  | 'question_bank'
   | 'manual_adjust';
 
 export interface Case02ScoreRubricItem {
@@ -98,7 +99,10 @@ export interface Case02BoardLink {
   id: string;
   team: TeamId;
   evidenceId: Case02EvidenceId;
+  targetType?: 'concept' | 'suspect';
   conceptId: string;
+  suspectId?: Case02SuspectId;
+  confidence?: 'confirmed' | 'assumption';
   reasoningAr: string;
   createdAt: number;
 }
@@ -157,23 +161,30 @@ export interface Case02TeamRoles {
 export interface Case02State {
   currentStage: Case02StageId;
   unlockedStageIndex: number; // 0..4 sequential progression gate
+  activeTurn: TeamId;
   redTeamName: string;
   blueTeamName: string;
   redScore: number;
   blueScore: number;
+  redBreakdown: TeamScoreBreakdown;
+  blueBreakdown: TeamScoreBreakdown;
   scoreHistory: Case02ScoreEvent[];
   inspectedEvidenceIds: Case02EvidenceId[];
   curriculumLocksEnabled: boolean;
   unlockedEvidenceIds: Case02EvidenceId[]; // Unlocked via curriculum question or GM bypass
   evidenceUnlockedByTeam: Partial<Record<Case02EvidenceId, TeamId>>;
+  evidenceBonusAwardedIds: Case02EvidenceId[];
   discoveredHotspotIds: string[];
   listenedAudioClip: boolean;
   evidenceNotes: Partial<Record<Case02EvidenceId, Case02EvidenceNote>>;
   askedQuestionIds: Partial<Record<Case02SuspectId, string[]>>;
   confrontedPairs: Partial<Record<Case02SuspectId, Case02EvidenceId[]>>;
+  interrogationNotes: Partial<Record<Case02SuspectId, { red: string; blue: string }>>;
+  interrogationChallengesCompleted: string[];
   boardLinks: Case02BoardLink[];
   timelineOrder: string[]; // Array of Case02TimelineItem ids in student order
   timelineVerified: boolean;
+  stage4BonusQuestionUsed: boolean;
   redLifelinesUsed: Case02LifelineId[];
   blueLifelinesUsed: Case02LifelineId[];
   redRoles: Case02TeamRoles;
@@ -181,9 +192,13 @@ export interface Case02State {
   activePlotTwist: Case02PlotTwist | null;
   redTheory: Case02TeamTheory;
   blueTheory: Case02TeamTheory;
+  redTrueTheoryBonusAwarded: boolean;
+  blueTrueTheoryBonusAwarded: boolean;
   revealTriggered: boolean;
+  matchRecorded: boolean;
   gmAuthenticated: boolean;
   gmPin: string;
   updatedAt: number;
 }
+
 

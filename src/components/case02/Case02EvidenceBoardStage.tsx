@@ -7,9 +7,11 @@ import {
   CheckCircle2,
   Clock,
   GitMerge,
+  GripVertical,
   Link2,
   PlusCircle,
   ShieldQuestion,
+  Sparkles,
   Trash2,
   XCircle,
 } from 'lucide-react';
@@ -17,10 +19,12 @@ import { GAME_ASSETS } from '../../constants/assets';
 import {
   CASE_02_BOARD_CONCEPTS,
   CASE_02_EVIDENCE,
+  CASE_02_SUSPECTS,
   CASE_02_TIMELINE_EVENTS,
 } from '../../data/case02';
-import { Case02BoardLink, Case02EvidenceId } from '../../types/case02';
-import { TeamId } from '../../types/game';
+import { Case02BoardLink, Case02EvidenceId, Case02SuspectId } from '../../types/case02';
+import { Question, QuestionOrderMode, TeamId } from '../../types/game';
+import { drawNextSessionQuestion } from '../../utils/questionBank';
 import { sfx } from '../../utils/sfx';
 
 interface Case02EvidenceBoardStageProps {
@@ -29,6 +33,14 @@ interface Case02EvidenceBoardStageProps {
   boardLinks: Case02BoardLink[];
   timelineOrder: string[];
   timelineVerified: boolean;
+  questionPool: Question[];
+  sessionUsedIds: string[];
+  questionOrderMode: QuestionOrderMode;
+  activeTurn: TeamId;
+  analysisPoints: number;
+  stage4BonusQuestionUsed: boolean;
+  onConsumeQuestionId: (id: string) => void;
+  onCompleteStage4Challenge: (team: TeamId, pts: number) => void;
   onAddBoardLink: (link: Omit<Case02BoardLink, 'id' | 'createdAt'>) => void;
   onRemoveBoardLink: (id: string) => void;
   onUpdateTimelineOrder: (nextOrder: string[], verified: boolean) => void;
@@ -41,29 +53,54 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
   boardLinks,
   timelineOrder,
   timelineVerified,
+  questionPool,
+  sessionUsedIds,
+  questionOrderMode,
+  activeTurn,
+  analysisPoints,
+  stage4BonusQuestionUsed,
+  onConsumeQuestionId,
+  onCompleteStage4Challenge,
   onAddBoardLink,
   onRemoveBoardLink,
   onUpdateTimelineOrder,
   onContinueToFinal,
 }) => {
   const [activeToolTab, setActiveToolTab] = useState<'board' | 'timeline'>('board');
-  const [selectedTeam, setSelectedTeam] = useState<TeamId>('red');
+  const [selectedTeam, setSelectedTeam] = useState<TeamId>(activeTurn);
   const [selectedEvidenceId, setSelectedEvidenceId] = useState<Case02EvidenceId | null>(null);
+  const [targetType, setTargetType] = useState<'concept' | 'suspect'>('concept');
   const [selectedConceptId, setSelectedConceptId] = useState<string | null>(null);
+  const [selectedSuspectId, setSelectedSuspectId] = useState<Case02SuspectId | null>(null);
+  const [confidence, setConfidence] = useState<'confirmed' | 'assumption'>('confirmed');
   const [draggedEvidenceId, setDraggedEvidenceId] = useState<Case02EvidenceId | null>(null);
+  const [draggedTimelineIndex, setDraggedTimelineIndex] = useState<number | null>(null);
   const [reasoning, setReasoning] = useState('');
   const [errorMsg, setErrorMsg] = useState('');
   const [timelineFeedback, setTimelineFeedback] = useState<'none' | 'correct' | 'wrong'>(
     timelineVerified ? 'correct' : 'none'
   );
+  const [bonusQuestion, setBonusQuestion] = useState<Question | null>(null);
+  const [bonusAnswerIdx, setBonusAnswerIdx] = useState<number | null>(null);
+  const [bonusTeam, setBonusTeam] = useState<TeamId>(activeTurn);
 
   const selectedEvidence = CASE_02_EVIDENCE.find((e) => e.id === selectedEvidenceId) ?? null;
   const selectedConcept =
     CASE_02_BOARD_CONCEPTS.find((c) => c.id === selectedConceptId) ?? null;
+  const selectedSuspect =
+    CASE_02_SUSPECTS.find((s) => s.id === selectedSuspectId) ?? null;
 
   const handleCreateLink = () => {
-    if (!selectedEvidenceId || !selectedConceptId) {
-      setErrorMsg('اختر دليلًا من اليمين ومفهومًا تحليليًا من اليسار أولًا.');
+    if (!selectedEvidenceId) {
+      setErrorMsg('اختر دليلًا من القائمة أولًا.');
+      return;
+    }
+    if (targetType === 'concept' && !selectedConceptId) {
+      setErrorMsg('اختر مفهومًا تحليليًا لربط الدليل به.');
+      return;
+    }
+    if (targetType === 'suspect' && !selectedSuspectId) {
+      setErrorMsg('اختر المشتبه به المراد ربط الدليل به.');
       return;
     }
     if (reasoning.trim().length < 6) {
@@ -75,11 +112,15 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
     onAddBoardLink({
       team: selectedTeam,
       evidenceId: selectedEvidenceId,
-      conceptId: selectedConceptId,
+      targetType,
+      conceptId: targetType === 'concept' ? selectedConceptId! : 'suspect_link',
+      suspectId: targetType === 'suspect' ? selectedSuspectId! : undefined,
+      confidence,
       reasoningAr: reasoning.trim(),
     });
     setSelectedEvidenceId(null);
     setSelectedConceptId(null);
+    setSelectedSuspectId(null);
     setReasoning('');
     setErrorMsg('');
   };
@@ -92,6 +133,20 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
     const temp = copy[index];
     copy[index] = copy[targetIdx];
     copy[targetIdx] = temp;
+    setTimelineFeedback('none');
+    onUpdateTimelineOrder(copy, false);
+  };
+
+  const handleDropTimelineItem = (targetIdx: number) => {
+    if (draggedTimelineIndex === null || draggedTimelineIndex === targetIdx) {
+      setDraggedTimelineIndex(null);
+      return;
+    }
+    sfx.playClick();
+    const copy = [...timelineOrder];
+    const [moved] = copy.splice(draggedTimelineIndex, 1);
+    copy.splice(targetIdx, 0, moved);
+    setDraggedTimelineIndex(null);
     setTimelineFeedback('none');
     onUpdateTimelineOrder(copy, false);
   };
@@ -111,6 +166,21 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
       setTimelineFeedback('wrong');
       onUpdateTimelineOrder(timelineOrder, false);
     }
+  };
+
+  const handleDrawStage4Challenge = () => {
+    const drawn = drawNextSessionQuestion(
+      questionPool,
+      sessionUsedIds,
+      questionOrderMode,
+      bonusQuestion?.id
+    );
+    if (!drawn) return;
+    sfx.playClick();
+    onConsumeQuestionId(drawn.question.id);
+    setBonusTeam(activeTurn);
+    setBonusQuestion(drawn.question);
+    setBonusAnswerIdx(null);
   };
 
   return (
@@ -134,7 +204,7 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
               تحليل وربط الأدلة والخط الزمني
             </h2>
             <p className="text-sm text-slate-300 max-w-2xl">
-              اربط الأدلة بالمفاهيم مع كتابة التفسير المنطقي، وأعد ترتيب أحداث الساعة الحرجة (8:05 – 8:30 م) لكشف الفجوة الزمنية!
+              اربط الأدلة بالمشتبه بهم أو المفاهيم، وميّز بين الدليل المؤكد والافتراض، ثم أعد ترتيب الخط الزمني بالسحب والإفلات أو الأزرار!
             </p>
           </div>
 
@@ -187,7 +257,7 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
         </div>
       </div>
 
-      {/* TAB 1: INTERACTIVE TIMELINE RECONSTRUCTION */}
+      {/* TAB 1: INTERACTIVE TIMELINE RECONSTRUCTION (Drag & Drop + Buttons) */}
       {activeToolTab === 'timeline' && (
         <div className="rounded-3xl bg-[#0F172A]/95 border border-[#F5C451]/35 p-5 sm:p-6 space-y-5 shadow-xl">
           <div className="flex flex-wrap items-center justify-between gap-3 border-b border-white/10 pb-4">
@@ -197,7 +267,7 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
                 <span>إعادة بناء التسلسل الزمني للحادثة (من الأقدم للأحدث)</span>
               </h3>
               <p className="text-xs sm:text-sm text-slate-300 mt-1">
-                استخدم أزرار التقديم والتأخير لترتيب البطاقات الخمس حسب تسلسلها المنطقي الدقيق، ثم تحقق من دقة التسلسل.
+                اسحب البطاقات وأفلتها بالترتيب الصحيح أو استخدم أسهم التحريك، ثم اضغط فحص التسلسل الزمني.
               </p>
             </div>
 
@@ -216,21 +286,33 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
               if (!item) return null;
               const isSlotCorrect =
                 timelineFeedback !== 'none' && item.correctOrder === idx + 1;
+              const isDragged = draggedTimelineIndex === idx;
 
               return (
                 <div
                   key={item.id}
-                  className={`rounded-2xl p-4 border bg-[#090F1E] flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
-                    timelineFeedback === 'correct'
-                      ? 'border-emerald-400/60 bg-emerald-950/20'
-                      : timelineFeedback === 'wrong' && isSlotCorrect
-                      ? 'border-emerald-400/45'
-                      : timelineFeedback === 'wrong'
-                      ? 'border-rose-400/45'
-                      : 'border-white/12'
+                  draggable
+                  onDragStart={() => setDraggedTimelineIndex(idx)}
+                  onDragEnd={() => setDraggedTimelineIndex(null)}
+                  onDragOver={(e) => e.preventDefault()}
+                  onDrop={(e) => {
+                    e.preventDefault();
+                    handleDropTimelineItem(idx);
+                  }}
+                  className={`rounded-2xl p-4 border bg-[#090F1E] flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors cursor-grab active:cursor-grabbing ${
+                    isDragged
+                      ? 'opacity-50 border-cyan-400'
+                      : timelineFeedback === 'correct'
+                        ? 'border-emerald-400/60 bg-emerald-950/20'
+                        : timelineFeedback === 'wrong' && isSlotCorrect
+                          ? 'border-emerald-400/45'
+                          : timelineFeedback === 'wrong'
+                            ? 'border-rose-400/45'
+                            : 'border-white/12 hover:border-cyan-400/40'
                   }`}
                 >
                   <div className="flex items-start sm:items-center gap-3">
+                    <GripVertical className="w-5 h-5 text-slate-500 shrink-0 mt-1 sm:mt-0" />
                     <span className="w-8 h-8 rounded-xl bg-cyan-500/20 border border-cyan-400/40 text-cyan-200 font-black text-sm flex items-center justify-center shrink-0 tabular-nums">
                       {idx + 1}
                     </span>
@@ -276,10 +358,10 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
               <CheckCircle2 className="w-6 h-6 text-emerald-300 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <div className="text-sm font-black text-emerald-200">
-                  تسلسل زمني مطابق 100%! انكشفت الفجوة الزمنية بين 8:15 و8:20!
+                  تسلسل زمني مطابق 100%! انكشف الفرق بين سجل النظام الرقمي والساعة المتعطلة!
                 </div>
                 <p className="text-xs text-emerald-100/90">
-                  لاحظوا كيف أُخرج المساعد آدم ثم فُصل تسجيل الممر عند 8:15 لتقع لحظة الساعة المتوقفة وإغلاق الخزنة عند 8:17 قبل وصول فؤاد المتأخر!
+                  سجل النظام الرقمي أثبت العملية الإدارية للخزنة بين 8:15 و8:20، بينما توقف ساعة الجيب عند 8:17 كان عطلًا ميكانيكيًا غير موثوق.
                 </p>
               </div>
             </div>
@@ -289,7 +371,7 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
             <div className="rounded-2xl bg-rose-950/55 border border-rose-400/50 p-4 flex items-center gap-3">
               <XCircle className="w-5 h-5 text-rose-300 shrink-0" />
               <span className="text-xs sm:text-sm font-bold text-rose-200">
-                الترتيب غير مكتمل الدقة بعد؛ البطاقات ذات الإطار الأخضر في موضعها الصحيح. راجعوا توقيتات الأدلة والشهود!
+                الترتيب غير مكتمل الدقة بعد؛ البطاقات ذات الإطار الأخضر في موضعها الصحيح. راجعوا سجل النظام الرقمي وإفادات الشهود!
               </span>
             </div>
           )}
@@ -384,69 +466,181 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
                 </div>
               </div>
 
-              {/* Column 2: 7 Analytical Concepts */}
-              <div className="lg:col-span-6 space-y-2.5">
-                <div className="text-xs font-black text-cyan-300 mb-1">
-                  2. اختر المفهوم أو الإفادة المرتبطة (أو أفلت الدليل هنا)
+              {/* Column 2: Link to Concept OR Suspect */}
+              <div className="lg:col-span-6 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-xs font-black text-cyan-300">
+                    2. اربط الدليل مع:
+                  </div>
+                  <div className="flex items-center gap-1 p-1 rounded-xl bg-[#080D1B] border border-white/10">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.playClick();
+                        setTargetType('concept');
+                      }}
+                      className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                        targetType === 'concept' ? 'bg-cyan-500 text-[#08101E]' : 'text-slate-300'
+                      }`}
+                    >
+                      مفهوم تحليلي
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.playClick();
+                        setTargetType('suspect');
+                      }}
+                      className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                        targetType === 'suspect' ? 'bg-[#F5C451] text-[#08101E]' : 'text-slate-300'
+                      }`}
+                    >
+                      مشتبه به
+                    </button>
+                  </div>
                 </div>
-                <div className="space-y-2">
-                  {CASE_02_BOARD_CONCEPTS.map((concept) => {
-                    const isSelected = selectedConceptId === concept.id;
-                    return (
-                      <button
-                        key={concept.id}
-                        type="button"
-                        onDragOver={(e) => e.preventDefault()}
-                        onDrop={(e) => {
-                          e.preventDefault();
-                          if (draggedEvidenceId) {
+
+                {targetType === 'concept' ? (
+                  <div className="space-y-2">
+                    {CASE_02_BOARD_CONCEPTS.map((concept) => {
+                      const isSelected = selectedConceptId === concept.id;
+                      return (
+                        <button
+                          key={concept.id}
+                          type="button"
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (draggedEvidenceId) {
+                              sfx.playClick();
+                              setSelectedEvidenceId(draggedEvidenceId);
+                              setSelectedConceptId(concept.id);
+                              setDraggedEvidenceId(null);
+                              setErrorMsg('');
+                            }
+                          }}
+                          onClick={() => {
                             sfx.playClick();
-                            setSelectedEvidenceId(draggedEvidenceId);
                             setSelectedConceptId(concept.id);
-                            setDraggedEvidenceId(null);
                             setErrorMsg('');
-                          }
-                        }}
-                        onClick={() => {
-                          sfx.playClick();
-                          setSelectedConceptId(concept.id);
-                          setErrorMsg('');
-                        }}
-                        className={`w-full text-right p-3 rounded-2xl border transition-all cursor-pointer ${
-                          isSelected
-                            ? 'bg-cyan-950/60 border-cyan-300 shadow-[0_0_15px_rgba(34,211,238,0.22)]'
-                            : draggedEvidenceId
-                            ? 'bg-[#091529] border-dashed border-cyan-400/60'
-                            : 'bg-[#090F1E] border-white/12 hover:border-cyan-400/50'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="text-xs sm:text-sm font-black text-white">
-                            {concept.titleAr}
-                          </span>
-                          <span className="text-[10px] font-black px-2 py-0.5 rounded-lg bg-white/10 text-cyan-200 shrink-0">
-                            {concept.categoryAr}
-                          </span>
-                        </div>
-                        <p className="text-[11px] text-slate-400 mt-1">{concept.descriptionAr}</p>
-                      </button>
-                    );
-                  })}
-                </div>
+                          }}
+                          className={`w-full text-right p-3 rounded-2xl border transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-cyan-950/60 border-cyan-300 shadow-[0_0_15px_rgba(34,211,238,0.22)]'
+                              : draggedEvidenceId
+                                ? 'bg-[#091529] border-dashed border-cyan-400/60'
+                                : 'bg-[#090F1E] border-white/12 hover:border-cyan-400/50'
+                          }`}
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-xs sm:text-sm font-black text-white">
+                              {concept.titleAr}
+                            </span>
+                            <span className="text-[10px] font-black text-cyan-200 shrink-0">
+                              {concept.categoryAr}
+                            </span>
+                          </div>
+                          <p className="text-[11px] text-slate-400 mt-1">{concept.descriptionAr}</p>
+                        </button>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    {CASE_02_SUSPECTS.map((suspect) => {
+                      const isSelected = selectedSuspectId === suspect.id;
+                      return (
+                        <button
+                          key={suspect.id}
+                          type="button"
+                          onDragOver={(e) => e.preventDefault()}
+                          onDrop={(e) => {
+                            e.preventDefault();
+                            if (draggedEvidenceId) {
+                              sfx.playClick();
+                              setSelectedEvidenceId(draggedEvidenceId);
+                              setSelectedSuspectId(suspect.id);
+                              setDraggedEvidenceId(null);
+                              setErrorMsg('');
+                            }
+                          }}
+                          onClick={() => {
+                            sfx.playClick();
+                            setSelectedSuspectId(suspect.id);
+                            setErrorMsg('');
+                          }}
+                          className={`flex items-center gap-3 p-3 rounded-2xl border text-right transition-all cursor-pointer ${
+                            isSelected
+                              ? 'bg-amber-950/55 border-[#F5C451]'
+                              : draggedEvidenceId
+                                ? 'bg-[#091529] border-dashed border-[#F5C451]/60'
+                                : 'bg-[#090F1E] border-white/12 hover:border-[#F5C451]/50'
+                          }`}
+                        >
+                          <img
+                            src={suspect.portraitSrc}
+                            alt={suspect.nameAr}
+                            className="w-12 h-12 rounded-xl object-cover object-top shrink-0 border border-white/15"
+                          />
+                          <div className="min-w-0">
+                            <div className="text-xs font-black text-white truncate">{suspect.nameAr}</div>
+                            <div className="text-[11px] font-bold text-cyan-300 truncate">{suspect.roleAr}</div>
+                          </div>
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
               </div>
             </div>
 
-            {/* Selected Pair + Logical Explanation */}
+            {/* Selected Pair + Confirmed vs Assumption + Logical Explanation */}
             <div className="rounded-2xl bg-[#080D1B] border border-white/12 p-4 space-y-3">
-              <div className="flex flex-wrap items-center gap-2 text-xs font-black">
-                <span className="text-slate-400">الربط المختار:</span>
-                <span className="px-3 py-1 rounded-xl bg-amber-400/15 border border-amber-400/35 text-[#F5C451]">
-                  {selectedEvidence ? `دليل #${selectedEvidence.number}: ${selectedEvidence.titleAr}` : 'لم يُختر دليل'}
-                </span>
-                <span className="text-cyan-300">↔</span>
-                <span className="px-3 py-1 rounded-xl bg-cyan-400/15 border border-cyan-400/35 text-cyan-200">
-                  {selectedConcept ? selectedConcept.titleAr : 'لم يُختر مفهوم'}
-                </span>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex flex-wrap items-center gap-2 text-xs font-black">
+                  <span className="text-slate-400">الربط المختار:</span>
+                  <span className="px-3 py-1 rounded-xl bg-amber-400/15 border border-amber-400/35 text-[#F5C451]">
+                    {selectedEvidence ? `دليل #${selectedEvidence.number}: ${selectedEvidence.titleAr}` : 'لم يُختر دليل'}
+                  </span>
+                  <span className="text-cyan-300">↔</span>
+                  <span className="px-3 py-1 rounded-xl bg-cyan-400/15 border border-cyan-400/35 text-cyan-200">
+                    {targetType === 'concept'
+                      ? (selectedConcept ? selectedConcept.titleAr : 'لم يُختر مفهوم')
+                      : (selectedSuspect ? selectedSuspect.nameAr : 'لم يُختر مشتبه به')}
+                  </span>
+                </div>
+
+                {/* Confirmed Evidence vs Assumption Toggle */}
+                <div className="flex items-center gap-1.5 bg-[#0F172A] p-1 rounded-xl border border-white/10">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.playClick();
+                      setConfidence('confirmed');
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                      confidence === 'confirmed'
+                        ? 'bg-emerald-600 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    دليل مؤكد
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.playClick();
+                      setConfidence('assumption');
+                    }}
+                    className={`px-3 py-1 rounded-lg text-xs font-black cursor-pointer ${
+                      confidence === 'assumption'
+                        ? 'bg-amber-600 text-white'
+                        : 'text-slate-300 hover:text-white'
+                    }`}
+                  >
+                    مجرد افتراض
+                  </button>
+                </div>
               </div>
 
               <div>
@@ -460,7 +654,7 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
                     setReasoning(e.target.value);
                     setErrorMsg('');
                   }}
-                  placeholder="اشرح كيف يفسر هذا الدليل النقطة التحليلية المختارة وما التناقض الذي يكشفه..."
+                  placeholder="اشرح كيف يفسر هذا الدليل النقطة التحليلية أو علاقته بالمشتبه به، وهل هو مؤكد أم افتراض..."
                   className="w-full rounded-xl bg-[#0F172A] border border-white/15 focus:border-cyan-400 outline-none px-3.5 py-2.5 text-sm text-white placeholder:text-slate-500"
                 />
               </div>
@@ -485,6 +679,103 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
             </div>
           </div>
 
+          {/* Stage 4 Question Bank Analysis Challenge */}
+          <div className="rounded-3xl bg-[#0F172A]/95 border border-[#F5C451]/35 p-5 space-y-3 shadow-xl">
+            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-2.5">
+              <div className="flex items-center gap-2 text-sm font-black text-[#F5C451]">
+                <Sparkles className="w-4 h-4" />
+                <span>تحدي تعزيز التحليل (بنك الأسئلة)</span>
+              </div>
+              {stage4BonusQuestionUsed ? (
+                <span className="text-xs font-black text-emerald-300 flex items-center gap-1">
+                  <CheckCircle2 className="w-4 h-4" />
+                  <span>تم استكمال تحدي التحليل</span>
+                </span>
+              ) : (
+                <button
+                  type="button"
+                  onClick={handleDrawStage4Challenge}
+                  className="game-btn-gold px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer"
+                >
+                  سحب سؤال تحليل (+{analysisPoints} نقاط)
+                </button>
+              )}
+            </div>
+
+            {!bonusQuestion ? (
+              <p className="text-xs sm:text-sm text-slate-300">
+                يمكن لأحد الفريقين سحب سؤال من بنك الأسئلة لتأكيد كفاءة التحليل والحصول على +{analysisPoints} نقاط تحليل إضافية.
+              </p>
+            ) : (
+              <div className="space-y-3">
+                <div className="flex items-center justify-between gap-2 text-xs">
+                  <span className="text-slate-400 font-bold">الفريق المتحدّي:</span>
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={bonusAnswerIdx !== null}
+                      onClick={() => setBonusTeam('red')}
+                      className={`px-3 py-1 rounded-lg font-black cursor-pointer ${
+                        bonusTeam === 'red' ? 'bg-[#E11D48] text-white' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {redTeamName}
+                    </button>
+                    <button
+                      type="button"
+                      disabled={bonusAnswerIdx !== null}
+                      onClick={() => setBonusTeam('blue')}
+                      className={`px-3 py-1 rounded-lg font-black cursor-pointer ${
+                        bonusTeam === 'blue' ? 'bg-[#2563EB] text-white' : 'bg-white/10 text-slate-300'
+                      }`}
+                    >
+                      {blueTeamName}
+                    </button>
+                  </div>
+                </div>
+
+                <p className="text-sm sm:text-base font-black text-white">{bonusQuestion.question}</p>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {bonusQuestion.options.map((opt, idx) => {
+                    const chosen = bonusAnswerIdx === idx;
+                    const isCorrect = idx === bonusQuestion.correctIndex;
+                    const showResult = bonusAnswerIdx !== null;
+                    return (
+                      <button
+                        key={idx}
+                        type="button"
+                        disabled={showResult}
+                        onClick={() => {
+                          setBonusAnswerIdx(idx);
+                          if (isCorrect) {
+                            sfx.playCorrect();
+                            onCompleteStage4Challenge(bonusTeam, Math.max(1, analysisPoints || 3));
+                          } else {
+                            sfx.playWrong();
+                          }
+                        }}
+                        className={`text-right px-3 py-2.5 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 transition-colors ${
+                          showResult
+                            ? isCorrect
+                              ? 'bg-emerald-950/75 border-emerald-400 text-emerald-200'
+                              : chosen
+                                ? 'bg-rose-950/75 border-rose-400 text-rose-200'
+                                : 'bg-[#080D1B] border-white/10 text-slate-400 opacity-60'
+                            : 'bg-[#080D1B] border-white/15 hover:border-cyan-400 text-white cursor-pointer'
+                        }`}
+                      >
+                        <span>{opt}</span>
+                        {showResult && isCorrect && <CheckCircle2 className="w-4 h-4 text-emerald-300 shrink-0" />}
+                        {showResult && chosen && !isCorrect && <XCircle className="w-4 h-4 text-rose-300 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
           {/* Saved Board Threads */}
           <div className="space-y-3">
             <div className="flex items-center justify-between">
@@ -492,20 +783,24 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
                 الخيوط المثبتة على اللوحة ({boardLinks.length})
               </h3>
               <span className="text-xs font-bold text-slate-400">
-                يعتمد تقييم هذه الروابط على منطقيتها أمام مدير اللعبة
+                تظهر الروابط مصنّفة بين دليل مؤكد وافتراض للتقييم أمام المعلم
               </span>
             </div>
 
             {boardLinks.length === 0 ? (
               <div className="rounded-3xl bg-[#0F172A]/70 border border-dashed border-white/15 p-8 text-center text-sm text-slate-400">
-                لم يقم أي فريق بتثبيت روابط على اللوحة بعد. ابدؤوا بربط الأدلة بالمفاهيم وكتابة التفسير المنطقي!
+                لم يقم أي فريق بتثبيت روابط على اللوحة بعد. ابدؤوا بربط الأدلة وكتابة التفسير المنطقي!
               </div>
             ) : (
               <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
                 {boardLinks.map((link) => {
                   const ev = CASE_02_EVIDENCE.find((e) => e.id === link.evidenceId);
                   const concept = CASE_02_BOARD_CONCEPTS.find((c) => c.id === link.conceptId);
+                  const suspect = link.suspectId
+                    ? CASE_02_SUSPECTS.find((s) => s.id === link.suspectId)
+                    : undefined;
                   const isRed = link.team === 'red';
+                  const isConfirmed = (link.confidence ?? 'confirmed') === 'confirmed';
 
                   return (
                     <motion.div
@@ -517,13 +812,15 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
                       }`}
                     >
                       <div className="flex items-center justify-between gap-2">
-                        <span
-                          className={`px-3 py-1 rounded-xl text-xs font-black text-white ${
-                            isRed ? 'bg-[#E11D48]' : 'bg-[#2563EB]'
-                          }`}
-                        >
-                          {isRed ? redTeamName : blueTeamName}
-                        </span>
+                        <div className="flex items-center gap-2 text-xs font-black">
+                          <span className={isRed ? 'text-rose-300' : 'text-blue-300'}>
+                            {isRed ? redTeamName : blueTeamName}
+                          </span>
+                          <span className="text-white/30">·</span>
+                          <span className={isConfirmed ? 'text-emerald-300' : 'text-amber-300'}>
+                            {isConfirmed ? 'دليل مؤكد' : 'مجرد افتراض'}
+                          </span>
+                        </div>
 
                         <button
                           type="button"
@@ -551,7 +848,7 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
                             {ev ? `دليل #${ev.number}: ${ev.titleAr}` : link.evidenceId}
                           </div>
                           <div className="text-cyan-300 font-bold truncate mt-0.5">
-                            ↔ {concept ? concept.titleAr : link.conceptId}
+                            ↔ {suspect ? `المشتبه به: ${suspect.nameAr}` : concept ? concept.titleAr : link.conceptId}
                           </div>
                         </div>
                       </div>
@@ -570,3 +867,4 @@ export const Case02EvidenceBoardStage: React.FC<Case02EvidenceBoardStageProps> =
     </div>
   );
 };
+

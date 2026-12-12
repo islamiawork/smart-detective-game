@@ -1,17 +1,21 @@
 import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
-import { ArrowLeft, Building2, Clock, HelpCircle, Lock, MapPin, ShieldAlert } from 'lucide-react';
+import { ArrowLeft, Building2, Clock, Film, HelpCircle, Lock, MapPin, ShieldAlert, X } from 'lucide-react';
+import { GAME_ASSETS } from '../../constants/assets';
 import { CASE_02_OPENING } from '../../data/case02';
 import { sfx } from '../../utils/sfx';
 
 interface Case02OpeningStageProps {
+  showStageInfoBar?: boolean;
   onStartInvestigation: () => void;
 }
 
 export const Case02OpeningStage: React.FC<Case02OpeningStageProps> = ({
+  showStageInfoBar = true,
   onStartInvestigation,
 }) => {
   const [sceneIndex, setSceneIndex] = useState<0 | 1>(0);
+  const [videoModalOpen, setVideoModalOpen] = useState(false);
   const currentScene = CASE_02_OPENING.scenes[sceneIndex];
 
   useEffect(() => {
@@ -39,21 +43,23 @@ export const Case02OpeningStage: React.FC<Case02OpeningStageProps> = ({
           <div className="absolute inset-0 bg-gradient-to-r from-[#080D1B]/75 via-transparent to-[#080D1B]/55" />
 
           {/* Top Left/Right Scene Metadata */}
-          <div className="absolute top-4 right-4 left-4 flex flex-wrap items-center justify-between gap-2">
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0B1120]/85 border border-cyan-400/40 backdrop-blur-md">
-              <Building2 className="w-4 h-4 text-cyan-300" />
-              <span className="text-xs sm:text-sm font-black text-cyan-200">
-                {CASE_02_OPENING.badgeAr}
-              </span>
-            </div>
+          {showStageInfoBar && (
+            <div className="absolute top-4 right-4 left-4 flex flex-wrap items-center justify-between gap-2">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0B1120]/85 border border-cyan-400/40 backdrop-blur-md">
+                <Building2 className="w-4 h-4 text-cyan-300" />
+                <span className="text-xs sm:text-sm font-black text-cyan-200">
+                  {CASE_02_OPENING.badgeAr}
+                </span>
+              </div>
 
-            <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0B1120]/85 border border-amber-400/40 backdrop-blur-md">
-              <Clock className="w-4 h-4 text-amber-300" />
-              <span className="text-xs sm:text-sm font-black text-amber-200">
-                {CASE_02_OPENING.timeAr}
-              </span>
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-xl bg-[#0B1120]/85 border border-amber-400/40 backdrop-blur-md">
+                <Clock className="w-4 h-4 text-amber-300" />
+                <span className="text-xs sm:text-sm font-black text-amber-200">
+                  {CASE_02_OPENING.timeAr}
+                </span>
+              </div>
             </div>
-          </div>
+          )}
 
           {/* Scene Switcher & Caption Overlay */}
           <div className="absolute bottom-0 inset-x-0 p-5 sm:p-7 flex flex-col md:flex-row md:items-end justify-between gap-4">
@@ -70,8 +76,19 @@ export const Case02OpeningStage: React.FC<Case02OpeningStageProps> = ({
               </p>
             </div>
 
-            {/* Scene Selector Buttons */}
-            <div className="flex items-center gap-2 shrink-0">
+            {/* Scene Selector + Optional Intro Video Replay */}
+            <div className="flex flex-wrap items-center gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  sfx.playClick();
+                  setVideoModalOpen(true);
+                }}
+                className="px-3 py-2 rounded-xl text-xs font-black border bg-[#0F172A]/90 border-[#F5C451]/45 text-[#F5C451] hover:bg-[#192440] flex items-center gap-1.5 cursor-pointer"
+              >
+                <Film className="w-3.5 h-3.5" />
+                <span>مشاهدة فيديو المقدمة</span>
+              </button>
               {CASE_02_OPENING.scenes.map((scene, idx) => (
                 <button
                   key={scene.id}
@@ -151,6 +168,34 @@ export const Case02OpeningStage: React.FC<Case02OpeningStageProps> = ({
           </button>
         </div>
       </div>
+
+      {/* Inline Intro Video Modal */}
+      {videoModalOpen && (
+        <div className="fixed inset-0 z-50 bg-black/90 backdrop-blur-md flex items-center justify-center p-4">
+          <div className="w-full max-w-4xl rounded-3xl bg-[#0B1222] border border-[#F5C451]/45 overflow-hidden shadow-2xl">
+            <div className="px-5 py-3.5 border-b border-white/10 flex items-center justify-between">
+              <span className="text-sm font-black text-[#F5C451]">فيديو المقدمة السينمائية</span>
+              <button
+                type="button"
+                onClick={() => setVideoModalOpen(false)}
+                className="p-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-white cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="bg-black aspect-video w-full">
+              <video
+                src={GAME_ASSETS.introVideo}
+                controls
+                autoPlay
+                playsInline
+                className="w-full h-full object-contain"
+              />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 };
+

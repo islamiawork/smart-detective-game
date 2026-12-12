@@ -1,33 +1,44 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GAME_ASSETS } from './constants/assets';
-import { INVESTIGATION_EVIDENCE_ORDER } from './data/case01';
+import { CASE_01_ROYAL_JEWEL, INVESTIGATION_EVIDENCE_ORDER } from './data/case01';
 import {
   AnswerFeedback,
   EvidenceId,
   GameSettings,
   GameStage,
+  MatchHistoryRecord,
   Question,
+  SelectedCaseId,
   TeamAccusation,
   TeamId,
+  TeamScoreBreakdown,
 } from './types/game';
 import {
   ALL_CATEGORIES_KEY,
   buildRoundQuestions,
+  computeEarnedBadges,
+  drawNextSessionQuestion,
   filterQuestionsByCategory,
   getCategorySummaries,
+  resolveCompetitiveWinner,
   shuffleQuestionOptions,
 } from './utils/questionBank';
 import { sfx } from './utils/sfx';
 import {
+  createEmptyBreakdown,
   hydrateFromIndexedDB,
   loadLastRoundIds,
+  loadMatchHistory,
   loadMatchState,
   loadQuestions,
+  loadSessionUsedIds,
   loadSettings,
   restoreOfficialCulturalBank,
   saveLastRoundIds,
+  saveMatchHistory,
   saveMatchState,
   saveQuestions,
+  saveSessionUsedIds,
   saveSettings,
 } from './utils/storage';
 import { IntroStage } from './components/stages/IntroStage';
@@ -44,6 +55,7 @@ import { AccusationStage } from './components/stages/AccusationStage';
 import { FinalRevealStage } from './components/stages/FinalRevealStage';
 import { VictoryStage } from './components/stages/VictoryStage';
 import { TeacherPanelStage } from './components/stages/TeacherPanelStage';
+import { TeamsAndResultsStage } from './components/stages/TeamsAndResultsStage';
 import { Case02Workspace } from './components/case02/Case02Workspace';
 import { SettingsModal } from './components/SettingsModal';
 import { OfflineReadinessModal } from './components/OfflineReadinessModal';
@@ -51,6 +63,7 @@ import { OfflineReadinessModal } from './components/OfflineReadinessModal';
 export default function App() {
   const [stage, setStage] = useState<GameStage>('INTRO');
   const [previousStage, setPreviousStage] = useState<GameStage>('MAIN_MENU');
+  const [selectedCase, setSelectedCase] = useState<SelectedCaseId>('case01');
   const [rulesMode, setRulesMode] = useState<'how-to-play' | 'pre-match'>('how-to-play');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
@@ -59,6 +72,8 @@ export default function App() {
   const [questions, setQuestions] = useState<Question[]>(() => loadQuestions());
   const [settings, setSettings] = useState<GameSettings>(() => loadSettings());
   const [lastRoundIds, setLastRoundIds] = useState<string[]>(() => loadLastRoundIds());
+  const [sessionUsedIds, setSessionUsedIds] = useState<string[]>(() => loadSessionUsedIds());
+  const [matchHistory, setMatchHistory] = useState<MatchHistoryRecord[]>(() => loadMatchHistory());
 
   // Active Match State (persisted to IndexedDB + localStorage)
   const initialMatch = useMemo(() => loadMatchState(), []);
@@ -66,10 +81,19 @@ export default function App() {
     () => initialMatch?.roundQuestions ?? []
   );
   const [currentIndex, setCurrentIndex] = useState(() => initialMatch?.currentIndex ?? 0);
+  const [currentTurn, setCurrentTurn] = useState<TeamId>(
+    () => initialMatch?.currentTurn ?? 'red'
+  );
   const [redScore, setRedScore] = useState(() => initialMatch?.redScore ?? 0);
   const [blueScore, setBlueScore] = useState(() => initialMatch?.blueScore ?? 0);
   const [redStars, setRedStars] = useState(() => initialMatch?.redStars ?? 0);
   const [blueStars, setBlueStars] = useState(() => initialMatch?.blueStars ?? 0);
+  const [redBreakdown, setRedBreakdown] = useState<TeamScoreBreakdown>(
+    () => initialMatch?.redBreakdown ?? createEmptyBreakdown()
+  );
+  const [blueBreakdown, setBlueBreakdown] = useState<TeamScoreBreakdown>(
+    () => initialMatch?.blueBreakdown ?? createEmptyBreakdown()
+  );
   const [unlockedEvidenceIds, setUnlockedEvidenceIds] = useState<EvidenceId[]>(
     () => initialMatch?.unlockedEvidenceIds ?? []
   );
@@ -79,29 +103,57 @@ export default function App() {
   const [blueAccusation, setBlueAccusation] = useState<TeamAccusation | null>(
     () => initialMatch?.blueAccusation ?? null
   );
+  const [culpritBonusAwarded, setCulpritBonusAwarded] = useState<boolean>(
+    () => initialMatch?.culpritBonusAwarded ?? false
+  );
   const [feedback, setFeedback] = useState<AnswerFeedback | null>(null);
 
   // Hydrate from IndexedDB & local cultural_questions_600 JSON on startup + proactively warm cache
   useEffect(() => {
     let active = true;
     void hydrateFromIndexedDB()
-      .then(({ questions: idbQ, settings: idbS, matchState: idbM, lastRoundIds: idbLastIds }) => {
-        if (!active) return;
-        if (idbQ && idbQ.length > 0) setQuestions(idbQ);
-        if (idbS) setSettings(idbS);
-        if (Array.isArray(idbLastIds)) setLastRoundIds(idbLastIds);
-        if (idbM && idbM.roundQuestions.length > 0) {
-          setRoundQuestions(idbM.roundQuestions);
-          setCurrentIndex(idbM.currentIndex);
-          setRedScore(idbM.redScore);
-          setBlueScore(idbM.blueScore);
-          setRedStars(idbM.redStars);
-          setBlueStars(idbM.blueStars);
-          setUnlockedEvidenceIds(idbM.unlockedEvidenceIds ?? []);
-          setRedAccusation(idbM.redAccusation ?? null);
-          setBlueAccusation(idbM.blueAccusation ?? null);
+      .then(
+        ({
+          questions: idbQ,
+          settings: idbS,
+          matchState: idbM,
+          lastRoundIds: idbLastIds,
+          sessionUsedIds: idbSessionIds,
+          matchHistory: idbHistory,
+        }) => {
+          if (!active) return;
+          if (idbQ && idbQ.length > 0) setQuestions(idbQ);
+          if (idbS) setSettings(idbS);
+          if (Array.isArray(idbLastIds)) setLastRoundIds(idbLastIds);
+          if (Array.isArray(idbSessionIds)) setSessionUsedIds(idbSessionIds);
+          if (Array.isArray(idbHistory)) setMatchHistory(idbHistory);
+          if (idbM && idbM.roundQuestions.length > 0) {
+            setRoundQuestions(idbM.roundQuestions);
+            setCurrentIndex(idbM.currentIndex);
+            setCurrentTurn(idbM.currentTurn ?? (idbM.currentIndex % 2 === 0 ? 'red' : 'blue'));
+            setRedScore(idbM.redScore);
+            setBlueScore(idbM.blueScore);
+            setRedStars(idbM.redStars);
+            setBlueStars(idbM.blueStars);
+            setRedBreakdown(
+              idbM.redBreakdown ?? {
+                ...createEmptyBreakdown(),
+                questionPoints: idbM.redScore,
+              }
+            );
+            setBlueBreakdown(
+              idbM.blueBreakdown ?? {
+                ...createEmptyBreakdown(),
+                questionPoints: idbM.blueScore,
+              }
+            );
+            setUnlockedEvidenceIds(idbM.unlockedEvidenceIds ?? []);
+            setRedAccusation(idbM.redAccusation ?? null);
+            setBlueAccusation(idbM.blueAccusation ?? null);
+            setCulpritBonusAwarded(Boolean(idbM.culpritBonusAwarded));
+          }
         }
-      })
+      )
       .finally(() => {
         if (active) setIsBankLoading(false);
       });
@@ -127,10 +179,13 @@ export default function App() {
     saveMatchState({
       roundQuestions,
       currentIndex,
+      currentTurn,
       redScore,
       blueScore,
       redStars,
       blueStars,
+      redBreakdown,
+      blueBreakdown,
       inProgress:
         stage === 'GAMEPLAY' ||
         stage === 'INTERROGATIONS' ||
@@ -139,17 +194,22 @@ export default function App() {
       unlockedEvidenceIds,
       redAccusation,
       blueAccusation,
+      culpritBonusAwarded,
     });
   }, [
     roundQuestions,
     currentIndex,
+    currentTurn,
     redScore,
     blueScore,
     redStars,
     blueStars,
+    redBreakdown,
+    blueBreakdown,
     unlockedEvidenceIds,
     redAccusation,
     blueAccusation,
+    culpritBonusAwarded,
     stage,
   ]);
 
@@ -175,9 +235,6 @@ export default function App() {
     return Math.min(Math.max(1, settings.questionCount), activeQuestionPool.length);
   }, [activeQuestionPool.length, settings.questionCount]);
 
-  // Alternating turn: Question 0 -> Red, Question 1 -> Blue, ...
-  const currentTurn: TeamId = currentIndex % 2 === 0 ? 'red' : 'blue';
-
   const handleUpdateQuestions = (next: Question[]) => {
     setQuestions(next);
     saveQuestions(next);
@@ -188,31 +245,81 @@ export default function App() {
     saveSettings(next);
   };
 
+  const registerUsedQuestionIds = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setSessionUsedIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...ids]));
+      saveSessionUsedIds(merged);
+      return merged;
+    });
+  }, []);
+
+  const handleResetSessionUsed = useCallback(() => {
+    setSessionUsedIds([]);
+    saveSessionUsedIds([]);
+    setLastRoundIds([]);
+    saveLastRoundIds([]);
+  }, []);
+
+  const recordCompletedMatch = useCallback((record: MatchHistoryRecord) => {
+    setMatchHistory((prev) => {
+      const idx = prev.findIndex((item) => item.id === record.id);
+      const next =
+        idx >= 0
+          ? prev.map((item, i) => (i === idx ? record : item))
+          : [record, ...prev].slice(0, 50);
+      saveMatchHistory(next);
+      return next;
+    });
+  }, []);
+
   const prepareNewMatch = useCallback(
     (overridePool?: Question[], overrideCount?: number) => {
       const pool = overridePool ?? activeQuestionPool;
       const targetCount = overrideCount ?? settings.questionCount;
-      const round = buildRoundQuestions(pool, targetCount, lastRoundIds);
+      const usedBase = sessionUsedIds.length > 0 ? sessionUsedIds : lastRoundIds;
+      const round = buildRoundQuestions(
+        pool,
+        targetCount,
+        usedBase,
+        settings.questionOrderMode
+      );
       const nextIds = round.map((q) => q.id);
 
       setRoundQuestions(round);
       setLastRoundIds(nextIds);
       saveLastRoundIds(nextIds);
+      registerUsedQuestionIds(nextIds);
       setCurrentIndex(0);
+      setCurrentTurn('red');
       setRedScore(0);
       setBlueScore(0);
       setRedStars(0);
       setBlueStars(0);
+      setRedBreakdown(createEmptyBreakdown());
+      setBlueBreakdown(createEmptyBreakdown());
       setUnlockedEvidenceIds([]);
       setRedAccusation(null);
       setBlueAccusation(null);
+      setCulpritBonusAwarded(false);
       setFeedback(null);
       return round;
     },
-    [activeQuestionPool, lastRoundIds, settings.questionCount]
+    [
+      activeQuestionPool,
+      lastRoundIds,
+      registerUsedQuestionIds,
+      sessionUsedIds,
+      settings.questionCount,
+      settings.questionOrderMode,
+    ]
   );
 
   const handleStartMissionFlow = () => {
+    if (selectedCase === 'case02') {
+      setStage('CASE_02');
+      return;
+    }
     prepareNewMatch();
     setStage('CASE_BRIEFING');
   };
@@ -224,15 +331,20 @@ export default function App() {
       if (!currentQ) return;
 
       const isCorrect = optionIndex === currentQ.correctIndex;
-      const team: TeamId = currentIndex % 2 === 0 ? 'red' : 'blue';
+      const team: TeamId = currentTurn;
       let unlockedEvidenceId: EvidenceId | null = null;
+      let pointsAwarded = 0;
 
       if (isCorrect) {
         const nextEvidence = INVESTIGATION_EVIDENCE_ORDER.find(
           (id) => !unlockedEvidenceIds.includes(id)
         );
+        const qPts = Math.max(1, settings.questionPoints || 1);
+        let evBonus = 0;
+
         if (nextEvidence) {
           unlockedEvidenceId = nextEvidence;
+          evBonus = Math.max(0, settings.evidenceUnlockBonus || 0);
           setUnlockedEvidenceIds((prev) =>
             prev.includes(nextEvidence) ? prev : [...prev, nextEvidence]
           );
@@ -241,12 +353,24 @@ export default function App() {
           sfx.playCorrect();
         }
 
+        pointsAwarded = qPts + evBonus;
+
         if (team === 'red') {
-          setRedScore((s) => s + 1);
+          setRedScore((s) => s + pointsAwarded);
           setRedStars((st) => st + 1);
+          setRedBreakdown((b) => ({
+            ...b,
+            questionPoints: b.questionPoints + qPts,
+            evidenceBonus: b.evidenceBonus + evBonus,
+          }));
         } else {
-          setBlueScore((s) => s + 1);
+          setBlueScore((s) => s + pointsAwarded);
           setBlueStars((st) => st + 1);
+          setBlueBreakdown((b) => ({
+            ...b,
+            questionPoints: b.questionPoints + qPts,
+            evidenceBonus: b.evidenceBonus + evBonus,
+          }));
         }
       } else {
         sfx.playWrong();
@@ -258,9 +382,18 @@ export default function App() {
         team,
         correctIndex: currentQ.correctIndex,
         unlockedEvidenceId,
+        pointsAwarded,
       });
     },
-    [currentIndex, feedback, roundQuestions, unlockedEvidenceIds]
+    [
+      currentIndex,
+      currentTurn,
+      feedback,
+      roundQuestions,
+      settings.evidenceUnlockBonus,
+      settings.questionPoints,
+      unlockedEvidenceIds,
+    ]
   );
 
   const handleNextQuestion = useCallback(() => {
@@ -270,8 +403,28 @@ export default function App() {
       setStage('INTERROGATIONS');
     } else {
       setCurrentIndex((idx) => idx + 1);
+      if (settings.turnSwitchMode === 'auto') {
+        setCurrentTurn((prev) => (prev === 'red' ? 'blue' : 'red'));
+      }
     }
-  }, [currentIndex, feedback, roundQuestions.length]);
+  }, [currentIndex, feedback, roundQuestions.length, settings.turnSwitchMode]);
+
+  const handleDrawReplacementQuestion = useCallback(() => {
+    const currentQ = roundQuestions[currentIndex];
+    const drawn = drawNextSessionQuestion(
+      activeQuestionPool,
+      sessionUsedIds,
+      settings.questionOrderMode,
+      currentQ?.id
+    );
+    if (!drawn) return;
+    setSessionUsedIds(drawn.nextUsedIds);
+    saveSessionUsedIds(drawn.nextUsedIds);
+    setRoundQuestions((prev) =>
+      prev.map((q, idx) => (idx === currentIndex ? drawn.question : q))
+    );
+    setFeedback(null);
+  }, [activeQuestionPool, currentIndex, roundQuestions, sessionUsedIds, settings.questionOrderMode]);
 
   const openTeacherPanelFrom = (from: GameStage) => {
     setPreviousStage(from);
@@ -280,13 +433,17 @@ export default function App() {
 
   const handleResetScores = () => {
     setCurrentIndex(0);
+    setCurrentTurn('red');
     setRedScore(0);
     setBlueScore(0);
     setRedStars(0);
     setBlueStars(0);
+    setRedBreakdown(createEmptyBreakdown());
+    setBlueBreakdown(createEmptyBreakdown());
     setUnlockedEvidenceIds([]);
     setRedAccusation(null);
     setBlueAccusation(null);
+    setCulpritBonusAwarded(false);
     setFeedback(null);
     if (previousStage === 'GAMEPLAY') {
       prepareNewMatch();
@@ -298,16 +455,26 @@ export default function App() {
     setQuestions(defaults.questions);
     setSettings(defaults.settings);
     setLastRoundIds([]);
-    const freshRound = buildRoundQuestions(defaults.questions, defaults.settings.questionCount, []);
+    setSessionUsedIds([]);
+    const freshRound = buildRoundQuestions(
+      defaults.questions,
+      defaults.settings.questionCount,
+      [],
+      defaults.settings.questionOrderMode
+    );
     setRoundQuestions(freshRound);
     setCurrentIndex(0);
+    setCurrentTurn('red');
     setRedScore(0);
     setBlueScore(0);
     setRedStars(0);
     setBlueStars(0);
+    setRedBreakdown(createEmptyBreakdown());
+    setBlueBreakdown(createEmptyBreakdown());
     setUnlockedEvidenceIds([]);
     setRedAccusation(null);
     setBlueAccusation(null);
+    setCulpritBonusAwarded(false);
     setFeedback(null);
   };
 
@@ -324,8 +491,16 @@ export default function App() {
         <MainMenuStage
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
-          onPlayGame={() => setStage('MATCH_SETUP')}
-          onPlayCase02={() => setStage('CASE_02')}
+          matchHistoryCount={matchHistory.length}
+          onPlayGame={() => {
+            setSelectedCase('case01');
+            setStage('MATCH_SETUP');
+          }}
+          onPlayCase02={() => {
+            setSelectedCase('case02');
+            setStage('MATCH_SETUP');
+          }}
+          onOpenTeamsAndResults={() => setStage('TEAMS_RESULTS')}
           onHowToPlay={() => {
             setRulesMode('how-to-play');
             setStage('RULES');
@@ -337,29 +512,40 @@ export default function App() {
         />
       )}
 
+      {stage === 'TEAMS_RESULTS' && (
+        <TeamsAndResultsStage
+          settings={settings}
+          currentCase01RedScore={redScore}
+          currentCase01BlueScore={blueScore}
+          currentCase01RedBreakdown={redBreakdown}
+          currentCase01BlueBreakdown={blueBreakdown}
+          matchHistory={matchHistory}
+          onUpdateSettings={handleUpdateSettings}
+          onDeleteHistoryItem={(id) => {
+            const next = matchHistory.filter((item) => item.id !== id);
+            setMatchHistory(next);
+            saveMatchHistory(next);
+          }}
+          onClearHistory={() => {
+            setMatchHistory([]);
+            saveMatchHistory([]);
+          }}
+          onBack={() => setStage('MAIN_MENU')}
+        />
+      )}
+
       {stage === 'MATCH_SETUP' && (
         <MatchSetupStage
-          redTeamName={settings.redTeamName}
-          blueTeamName={settings.blueTeamName}
-          questionCount={effectiveQuestionCount}
+          selectedCase={selectedCase}
+          settings={settings}
           availableQuestionCount={activeQuestionPool.length}
           totalBankCount={questions.length}
-          selectedCategory={settings.selectedCategory || ALL_CATEGORIES_KEY}
+          sessionUsedCount={sessionUsedIds.length}
           categorySummaries={categorySummaries}
           isBankLoading={isBankLoading}
-          missionTitle={settings.missionTitle}
-          onUpdateRedName={(name) =>
-            handleUpdateSettings({ ...settings, redTeamName: name })
-          }
-          onUpdateBlueName={(name) =>
-            handleUpdateSettings({ ...settings, blueTeamName: name })
-          }
-          onUpdateQuestionCount={(count) =>
-            handleUpdateSettings({ ...settings, questionCount: count })
-          }
-          onUpdateSelectedCategory={(category) =>
-            handleUpdateSettings({ ...settings, selectedCategory: category })
-          }
+          onChangeSelectedCase={setSelectedCase}
+          onUpdateSettings={handleUpdateSettings}
+          onResetSessionUsed={handleResetSessionUsed}
           onStartMission={handleStartMissionFlow}
           onBackToMenu={() => setStage('MAIN_MENU')}
           onOpenTeacherPanel={() => openTeacherPanelFrom('MATCH_SETUP')}
@@ -415,18 +601,40 @@ export default function App() {
           questions={roundQuestions}
           currentIndex={currentIndex}
           currentTurn={currentTurn}
+          turnSwitchMode={settings.turnSwitchMode}
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
           redScore={redScore}
           blueScore={blueScore}
           redStars={redStars}
           blueStars={blueStars}
+          redBreakdown={redBreakdown}
+          blueBreakdown={blueBreakdown}
           unlockedEvidenceIds={unlockedEvidenceIds}
           feedback={feedback}
           autoAdvanceSeconds={settings.autoAdvanceSeconds}
           soundEnabled={settings.soundEnabled}
+          showStageInfoBar={settings.showStageInfoBar}
           onSelectAnswer={handleSelectAnswer}
           onNextQuestion={handleNextQuestion}
+          onSwitchTurnManual={() => {
+            sfx.playClick();
+            setCurrentTurn((t) => (t === 'red' ? 'blue' : 'red'));
+          }}
+          onReplaceQuestion={() => {
+            sfx.playClick();
+            handleDrawReplacementQuestion();
+          }}
+          onAdjustManualScore={(team, delta) => {
+            sfx.playClick();
+            if (team === 'red') {
+              setRedBreakdown((b) => ({ ...b, manualPoints: b.manualPoints + delta }));
+              setRedScore((s) => Math.max(0, s + delta));
+            } else {
+              setBlueBreakdown((b) => ({ ...b, manualPoints: b.manualPoints + delta }));
+              setBlueScore((s) => Math.max(0, s + delta));
+            }
+          }}
           onToggleSound={() => {
             const nextEnabled = !settings.soundEnabled;
             handleUpdateSettings({ ...settings, soundEnabled: nextEnabled });
@@ -447,6 +655,9 @@ export default function App() {
 
       {stage === 'EVIDENCE_ANALYSIS' && (
         <EvidenceAnalysisStage
+          redTeamName={settings.redTeamName}
+          blueTeamName={settings.blueTeamName}
+          analysisPoints={settings.analysisPoints}
           unlockedEvidenceIds={unlockedEvidenceIds}
           onUnlockEvidence={(id) =>
             setUnlockedEvidenceIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
@@ -454,6 +665,17 @@ export default function App() {
           onUnlockAllInvestigation={() =>
             setUnlockedEvidenceIds([...INVESTIGATION_EVIDENCE_ORDER])
           }
+          onAwardAnalysisPoints={(team) => {
+            const pts = Math.max(0, settings.analysisPoints || 0);
+            if (pts <= 0) return;
+            if (team === 'red') {
+              setRedBreakdown((b) => ({ ...b, analysisPoints: b.analysisPoints + pts }));
+              setRedScore((s) => s + pts);
+            } else {
+              setBlueBreakdown((b) => ({ ...b, analysisPoints: b.analysisPoints + pts }));
+              setBlueScore((s) => s + pts);
+            }
+          }}
           onBack={() => setStage('INTERROGATIONS')}
           onContinue={() => setStage('ACCUSATION')}
         />
@@ -463,6 +685,7 @@ export default function App() {
         <AccusationStage
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
+          trueAnswerBonus={settings.trueAnswerBonus}
           redAccusation={redAccusation}
           blueAccusation={blueAccusation}
           onSetAccusation={(team, accusation) => {
@@ -470,7 +693,51 @@ export default function App() {
             else setBlueAccusation(accusation);
           }}
           onBack={() => setStage('EVIDENCE_ANALYSIS')}
-          onRevealTruth={() => setStage('FINAL_REVEAL')}
+          onRevealTruth={() => {
+            if (!culpritBonusAwarded) {
+              const culpritId = CASE_01_ROYAL_JEWEL.case_truth.culprit_id;
+              const bonus = Math.max(0, settings.trueAnswerBonus || 20);
+              const redHit = redAccusation?.suspectId === culpritId ? bonus : 0;
+              const blueHit = blueAccusation?.suspectId === culpritId ? bonus : 0;
+              const nextRedBd: TeamScoreBreakdown = {
+                ...redBreakdown,
+                trueAnswerBonus: redHit,
+              };
+              const nextBlueBd: TeamScoreBreakdown = {
+                ...blueBreakdown,
+                trueAnswerBonus: blueHit,
+              };
+              setRedBreakdown(nextRedBd);
+              setBlueBreakdown(nextBlueBd);
+              if (redHit > 0) setRedScore((s) => s + redHit);
+              if (blueHit > 0) setBlueScore((s) => s + blueHit);
+              setCulpritBonusAwarded(true);
+
+              const result = resolveCompetitiveWinner(
+                nextRedBd,
+                nextBlueBd,
+                settings.tieBreakerRule
+              );
+              recordCompletedMatch({
+                id: `c01_${Date.now()}`,
+                caseId: 'case01',
+                caseTitle: settings.missionTitle,
+                playedAt: Date.now(),
+                redTeamName: settings.redTeamName,
+                blueTeamName: settings.blueTeamName,
+                redTotal: result.redTotal,
+                blueTotal: result.blueTotal,
+                winner: result.winner,
+                redBreakdown: nextRedBd,
+                blueBreakdown: nextBlueBd,
+                badges: {
+                  red: computeEarnedBadges(nextRedBd, nextBlueBd),
+                  blue: computeEarnedBadges(nextBlueBd, nextRedBd),
+                },
+              });
+            }
+            setStage('FINAL_REVEAL');
+          }}
         />
       )}
 
@@ -478,6 +745,7 @@ export default function App() {
         <FinalRevealStage
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
+          trueAnswerBonus={settings.trueAnswerBonus}
           redAccusation={redAccusation}
           blueAccusation={blueAccusation}
           onContinueToResults={() => setStage('VICTORY')}
@@ -489,8 +757,9 @@ export default function App() {
           missionTitle={settings.missionTitle}
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
-          redScore={redScore}
-          blueScore={blueScore}
+          redBreakdown={redBreakdown}
+          blueBreakdown={blueBreakdown}
+          tieBreakerRule={settings.tieBreakerRule}
           redStars={redStars}
           blueStars={blueStars}
           redAccusation={redAccusation}
@@ -529,7 +798,6 @@ export default function App() {
               if (roundQuestions.length === 0) {
                 prepareNewMatch(usable, targetCount);
               } else {
-                // Keep already-answered progress; refresh modified question texts/options cleanly without duplicates
                 const refreshed = roundQuestions
                   .map((rq) => {
                     const latest = byId.get(rq.id);
@@ -547,8 +815,10 @@ export default function App() {
                   const extras = buildRoundQuestions(
                     usable.filter((q) => !existingIds.has(q.id)),
                     extraNeeded,
-                    lastRoundIds
+                    sessionUsedIds,
+                    settings.questionOrderMode
                   );
+                  registerUsedQuestionIds(extras.map((e) => e.id));
                   setRoundQuestions([...refreshed, ...extras]);
                 } else {
                   setRoundQuestions(refreshed.slice(0, targetCount));
@@ -567,11 +837,12 @@ export default function App() {
 
       {stage === 'CASE_02' && (
         <Case02Workspace
-          defaultRedTeamName={settings.redTeamName}
-          defaultBlueTeamName={settings.blueTeamName}
+          settings={settings}
           questionPool={activeQuestionPool}
-          soundEnabled={settings.soundEnabled}
-          soundVolume={settings.soundVolume}
+          sessionUsedIds={sessionUsedIds}
+          onConsumeQuestionId={(id) => registerUsedQuestionIds([id])}
+          onUpdateSettings={handleUpdateSettings}
+          onRecordMatchResult={recordCompletedMatch}
           onToggleSound={() => {
             const nextEnabled = !settings.soundEnabled;
             handleUpdateSettings({ ...settings, soundEnabled: nextEnabled });

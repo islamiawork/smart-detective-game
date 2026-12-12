@@ -40,10 +40,14 @@ import { sfx } from '../../utils/sfx';
 interface Case02GameMasterPanelProps {
   isOpen: boolean;
   state: Case02State;
+  trueAnswerBonus: number;
+  showStageInfoBar: boolean;
   timerSeconds: number;
   timerRunning: boolean;
   onClose: () => void;
   onAuthenticateGm: (authenticated: boolean) => void;
+  onUpdateGmPin: (nextPin: string) => void;
+  onToggleStageInfoBar: () => void;
   onUpdateTeamNames: (redName: string, blueName: string) => void;
   onAwardPoints: (
     team: TeamId,
@@ -51,6 +55,7 @@ interface Case02GameMasterPanelProps {
     taskId: Case02ScoreTaskId,
     reasonAr: string
   ) => void;
+  onAwardTrueTheoryBonus: (team: TeamId) => void;
   onJumpToStage: (stageId: Case02StageId) => void;
   onStartTimer: (seconds: number) => void;
   onToggleTimer: () => void;
@@ -67,12 +72,17 @@ type GmTab = 'scoring' | 'secrets' | 'suspects' | 'controls';
 export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
   isOpen,
   state,
+  trueAnswerBonus,
+  showStageInfoBar,
   timerSeconds,
   timerRunning,
   onClose,
   onAuthenticateGm,
+  onUpdateGmPin,
+  onToggleStageInfoBar,
   onUpdateTeamNames,
   onAwardPoints,
+  onAwardTrueTheoryBonus,
   onJumpToStage,
   onStartTimer,
   onToggleTimer,
@@ -85,6 +95,8 @@ export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
 }) => {
   const [pinInput, setPinInput] = useState('');
   const [pinError, setPinError] = useState('');
+  const [newPinDraft, setNewPinDraft] = useState('');
+  const [pinSavedNotice, setPinSavedNotice] = useState(false);
   const [activeTab, setActiveTab] = useState<GmTab>('scoring');
   const [confirmReset, setConfirmReset] = useState(false);
   const [customTwistTitle, setCustomTwistTitle] = useState('');
@@ -101,7 +113,7 @@ export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
       onAuthenticateGm(true);
     } else {
       sfx.playWrong();
-      setPinError('الرمز السري غير صحيح. الرمز الافتراضي هو 2025.');
+      setPinError('الرمز السري غير صحيح. يرجى التأكد من رمز المعلم.');
     }
   };
 
@@ -165,7 +177,7 @@ export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
               <div className="space-y-1.5">
                 <h3 className="text-xl font-black text-white">دخول مدير اللعبة السري</h3>
                 <p className="text-xs sm:text-sm text-slate-300 leading-relaxed">
-                  أدخل رمز مدير اللعبة لحماية الحل النهائي وأسرار الأدلة من الظهور أمام الفريقين. (الرمز الافتراضي: <span className="font-black text-[#F5C451] tabular-nums">2025</span>)
+                  أدخل رمز مدير اللعبة السري لحماية الحل النهائي وأسرار الأدلة من الظهور أمام الفريقين.
                 </p>
               </div>
 
@@ -177,7 +189,7 @@ export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
                   setPinInput(e.target.value);
                   setPinError('');
                 }}
-                placeholder="أدخل الرمز (2025)"
+                placeholder="أدخل الرمز السري للمعلم"
                 className="w-full text-center tracking-[0.35em] text-lg font-black rounded-2xl bg-[#070B16] border border-white/20 focus:border-[#F5C451] outline-none py-3 px-4 text-white"
               />
 
@@ -294,7 +306,7 @@ export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
 
                         {/* Quick Rubric Award Buttons */}
                         <div className="grid grid-cols-1 gap-1.5">
-                          {CASE_02_SCORE_RUBRIC.map((rubric) => (
+                          {CASE_02_SCORE_RUBRIC.filter((r) => r.id !== 'solve_case').map((rubric) => (
                             <button
                               key={rubric.id}
                               type="button"
@@ -314,10 +326,65 @@ export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
                               </span>
                             </button>
                           ))}
+
+                          {/* Dedicated Single-Claim True Solution Bonus (+20 default) */}
+                          {(() => {
+                            const awarded =
+                              item.team === 'red'
+                                ? state.redTrueTheoryBonusAwarded
+                                : state.blueTrueTheoryBonusAwarded;
+                            return (
+                              <button
+                                type="button"
+                                disabled={awarded}
+                                onClick={() => {
+                                  sfx.playCorrect();
+                                  onAwardTrueTheoryBonus(item.team);
+                                }}
+                                className={`flex items-center justify-between gap-2 px-3 py-2 rounded-xl border text-right ${
+                                  awarded
+                                    ? 'bg-emerald-950/60 border-emerald-400/50 text-emerald-300 cursor-default'
+                                    : 'bg-[#090F1E]/90 hover:bg-emerald-950/35 border-[#F5C451]/45 cursor-pointer'
+                                }`}
+                              >
+                                <span className="text-xs font-black">
+                                  {awarded ? 'تم منح مكافأة الحل الصحيح' : 'اعتماد الحل النهائي الصحيح'}
+                                </span>
+                                <span className="px-2 py-0.5 rounded-lg text-xs font-black bg-emerald-600 text-white tabular-nums">
+                                  +{trueAnswerBonus}
+                                </span>
+                              </button>
+                            );
+                          })()}
                         </div>
                       </div>
                     ))}
                   </div>
+
+                  {/* Secret Preview of Teams' Locked Stage 5 Theories (Visible to GM Only!) */}
+                  {(state.redTheory.locked || state.blueTheory.locked) && (
+                    <div className="rounded-2xl bg-[#0F172A] border border-cyan-400/25 p-4 space-y-3">
+                      <div className="text-xs font-black text-cyan-300">
+                        مراجعة النظريات السرية المثبتة (مرئية لمدير اللعبة فقط)
+                      </div>
+                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                        {[
+                          { name: state.redTeamName, theory: state.redTheory, color: 'border-rose-500/40' },
+                          { name: state.blueTeamName, theory: state.blueTheory, color: 'border-blue-500/40' },
+                        ].map((entry, idx) => (
+                          <div key={idx} className={`rounded-xl bg-[#080D1B] border p-3 space-y-1 ${entry.color}`}>
+                            <div className="font-black text-white">
+                              {entry.name} {entry.theory.locked ? '(مقفلة)' : '(قيد التحرير)'}
+                            </div>
+                            <p className="text-slate-300">1. {entry.theory.whoClosedVault || '—'}</p>
+                            <p className="text-slate-300">2. {entry.theory.howNaderDisappeared || '—'}</p>
+                            <p className="text-slate-300">3. {entry.theory.wasItCrime || '—'}</p>
+                            <p className="text-slate-300">4. {entry.theory.whatWasRealGoal || '—'}</p>
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  )}
 
                   {/* Rubric Explanation & Recent Score Log */}
                   <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-4 space-y-3">
@@ -595,42 +662,90 @@ export const Case02GameMasterPanel: React.FC<Case02GameMasterPanelProps> = ({
                     </div>
                   </div>
 
-                  {/* Curriculum Locks Toggle */}
-                  <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-4 flex flex-wrap items-center justify-between gap-3">
-                    <div className="space-y-0.5">
-                      <div className="flex items-center gap-2 text-sm font-black text-white">
-                        <BookOpen className="w-4 h-4 text-cyan-300" />
-                        <span>الأقفال التعليمية على الأدلة الحساسة (3, 6, 7)</span>
+                  {/* Curriculum Locks + Stage Info Bar + Custom PIN */}
+                  <div className="rounded-2xl bg-[#0F172A] border border-white/10 p-4 space-y-4">
+                    <div className="flex flex-wrap items-center justify-between gap-3">
+                      <div className="space-y-0.5">
+                        <div className="flex items-center gap-2 text-sm font-black text-white">
+                          <BookOpen className="w-4 h-4 text-cyan-300" />
+                          <span>الأقفال التعليمية على الأدلة الحساسة (3, 6, 7)</span>
+                        </div>
+                        <p className="text-xs text-slate-400">
+                          تطلب إجابة سؤال من بنك الأسئلة لفتح الأدلة الحساسة.
+                        </p>
                       </div>
-                      <p className="text-xs text-slate-400">
-                        تطلب إجابة سؤال من المنهج / بنك الأسئلة لفتح الأدلة الحساسة.
-                      </p>
+                      <div className="flex items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sfx.playClick();
+                            onToggleCurriculumLocks(!state.curriculumLocksEnabled);
+                          }}
+                          className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer ${
+                            state.curriculumLocksEnabled
+                              ? 'bg-emerald-600 text-white'
+                              : 'bg-white/10 text-slate-300'
+                          }`}
+                        >
+                          {state.curriculumLocksEnabled ? 'مفعّلة' : 'معطّلة'}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            sfx.playEvidenceUnlock();
+                            onUnlockAllEvidence();
+                          }}
+                          className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer"
+                        >
+                          فتح كل الأدلة فورًا
+                        </button>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-2">
+
+                    <div className="flex flex-wrap items-center justify-between gap-3 pt-3 border-t border-white/10">
+                      <span className="text-xs font-black text-white">إظهار شريط تفاصيل المراحل</span>
                       <button
                         type="button"
                         onClick={() => {
                           sfx.playClick();
-                          onToggleCurriculumLocks(!state.curriculumLocksEnabled);
+                          onToggleStageInfoBar();
                         }}
-                        className={`px-4 py-2 rounded-xl text-xs font-black cursor-pointer ${
-                          state.curriculumLocksEnabled
-                            ? 'bg-emerald-600 text-white'
-                            : 'bg-white/10 text-slate-300'
+                        className={`px-4 py-1.5 rounded-xl text-xs font-black cursor-pointer ${
+                          showStageInfoBar ? 'bg-cyan-500 text-[#08101E]' : 'bg-white/10 text-slate-300'
                         }`}
                       >
-                        {state.curriculumLocksEnabled ? 'مفعّلة' : 'معطّلة'}
+                        {showStageInfoBar ? 'ظاهر للطلاب' : 'مخفي'}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          sfx.playEvidenceUnlock();
-                          onUnlockAllEvidence();
-                        }}
-                        className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-slate-200 cursor-pointer"
-                      >
-                        فتح كل الأدلة فورًا
-                      </button>
+                    </div>
+
+                    <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-white/10">
+                      <span className="text-xs font-black text-white">تغيير رمز مدير اللعبة</span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="password"
+                          inputMode="numeric"
+                          value={newPinDraft}
+                          onChange={(e) => {
+                            setNewPinDraft(e.target.value);
+                            setPinSavedNotice(false);
+                          }}
+                          placeholder="رمز سري جديد..."
+                          className="w-36 rounded-xl bg-[#080D1B] border border-white/15 px-3 py-1.5 text-xs text-white"
+                        />
+                        <button
+                          type="button"
+                          disabled={newPinDraft.trim().length < 3}
+                          onClick={() => {
+                            onUpdateGmPin(newPinDraft.trim());
+                            setNewPinDraft('');
+                            setPinSavedNotice(true);
+                            sfx.playCorrect();
+                          }}
+                          className="px-3 py-1.5 rounded-xl bg-[#F5C451] disabled:opacity-40 text-[#08101E] text-xs font-black cursor-pointer"
+                        >
+                          {pinSavedNotice ? 'تم الحفظ' : 'حفظ الرمز'}
+                        </button>
+                      </div>
                     </div>
                   </div>
 

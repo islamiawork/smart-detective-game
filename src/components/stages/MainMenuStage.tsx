@@ -1,6 +1,16 @@
 import React from 'react';
 import { motion } from 'motion/react';
-import { BookOpen, Film, Lock, Play, Settings, SlidersHorizontal, Wifi, WifiOff } from 'lucide-react';
+import {
+  BookOpen,
+  Film,
+  Lock,
+  Play,
+  Settings,
+  SlidersHorizontal,
+  Trophy,
+  Wifi,
+  WifiOff,
+} from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
 import { useOnlineStatus } from '../../hooks/useOnlineStatus';
 import { DetectiveImage } from '../DetectiveImage';
@@ -10,8 +20,10 @@ import { sfx } from '../../utils/sfx';
 interface MainMenuStageProps {
   redTeamName: string;
   blueTeamName: string;
+  matchHistoryCount: number;
   onPlayGame: () => void;
   onPlayCase02: () => void;
+  onOpenTeamsAndResults: () => void;
   onHowToPlay: () => void;
   onOpenSettings: () => void;
   onOpenTeacherPanel: () => void;
@@ -22,8 +34,10 @@ interface MainMenuStageProps {
 export const MainMenuStage: React.FC<MainMenuStageProps> = ({
   redTeamName,
   blueTeamName,
+  matchHistoryCount,
   onPlayGame,
   onPlayCase02,
+  onOpenTeamsAndResults,
   onHowToPlay,
   onOpenSettings,
   onOpenTeacherPanel,
@@ -195,7 +209,7 @@ export const MainMenuStage: React.FC<MainMenuStageProps> = ({
           </div>
         </div>
 
-        {/* Action Buttons Dock: Case 01 + Case 02 */}
+        {/* Action Buttons Dock: Case 01 + Case 02 + Teams & Results */}
         <motion.div
           initial={{ opacity: 0, y: 24 }}
           animate={{ opacity: 1, y: 0 }}
@@ -238,14 +252,28 @@ export const MainMenuStage: React.FC<MainMenuStageProps> = ({
             </button>
           </div>
 
-          <div className="flex flex-col sm:flex-row items-center justify-center gap-3 w-full">
+          <div className="flex flex-wrap items-center justify-center gap-3 w-full">
+            <button
+              type="button"
+              onClick={() => {
+                sfx.playClick();
+                onOpenTeamsAndResults();
+              }}
+              className="w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 py-3 rounded-2xl bg-[#162447] hover:bg-[#1E3161] border border-[#F5C451]/45 text-white text-base font-extrabold shadow-lg transition-all hover:-translate-y-0.5 cursor-pointer whitespace-nowrap"
+            >
+              <Trophy className="w-5 h-5 text-[#F5C451]" />
+              <span>
+                إدارة الفرق والنتائج{matchHistoryCount > 0 ? ` (${matchHistoryCount})` : ''}
+              </span>
+            </button>
+
             <button
               type="button"
               onClick={() => {
                 sfx.playClick();
                 onHowToPlay();
               }}
-              className="game-btn-violet w-full sm:w-auto flex items-center justify-center gap-2.5 px-7 py-3 rounded-2xl text-base font-extrabold cursor-pointer whitespace-nowrap"
+              className="game-btn-violet w-full sm:w-auto flex items-center justify-center gap-2.5 px-6 py-3 rounded-2xl text-base font-extrabold cursor-pointer whitespace-nowrap"
             >
               <BookOpen className="w-5 h-5 text-[#F5C451]" />
               <span>HOW TO PLAY · طريقة اللعب</span>

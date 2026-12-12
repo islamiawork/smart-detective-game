@@ -4,9 +4,9 @@ import {
   ArrowLeft,
   ArrowRight,
   CheckCircle2,
-  Eye,
   EyeOff,
   Gavel,
+  Lock,
   Shield,
   Swords,
 } from 'lucide-react';
@@ -19,6 +19,7 @@ import { sfx } from '../../utils/sfx';
 interface AccusationStageProps {
   redTeamName: string;
   blueTeamName: string;
+  trueAnswerBonus: number;
   redAccusation: TeamAccusation | null;
   blueAccusation: TeamAccusation | null;
   onSetAccusation: (team: TeamId, accusation: TeamAccusation) => void;
@@ -29,54 +30,50 @@ interface AccusationStageProps {
 export const AccusationStage: React.FC<AccusationStageProps> = ({
   redTeamName,
   blueTeamName,
+  trueAnswerBonus,
   redAccusation,
   blueAccusation,
   onSetAccusation,
   onRevealTruth,
   onBack,
 }) => {
-  const [activeTeam, setActiveTeam] = useState<TeamId>('red');
-  const [hideLockedChoices, setHideLockedChoices] = useState<boolean>(true);
+  const [activeTeam, setActiveTeam] = useState<TeamId>(redAccusation ? 'blue' : 'red');
+  const [draftSuspect, setDraftSuspect] = useState<SuspectId | null>(null);
+  const [draftEvidence, setDraftEvidence] = useState<EvidenceId | null>(null);
 
-  const [draftSuspect, setDraftSuspect] = useState<SuspectId | null>(
-    redAccusation?.suspectId ?? null
-  );
-  const [draftEvidence, setDraftEvidence] = useState<EvidenceId | null>(
-    redAccusation?.evidenceId ?? null
-  );
+  const isRedLocked = Boolean(redAccusation);
+  const isBlueLocked = Boolean(blueAccusation);
+  const isCurrentTeamLocked = activeTeam === 'red' ? isRedLocked : isBlueLocked;
 
   const switchTeamTab = (team: TeamId) => {
     sfx.playClick();
     setActiveTeam(team);
-    const saved = team === 'red' ? redAccusation : blueAccusation;
-    setDraftSuspect(saved?.suspectId ?? null);
-    setDraftEvidence(saved?.evidenceId ?? null);
+    setDraftSuspect(null);
+    setDraftEvidence(null);
   };
 
   const handleLockTeamAccusation = () => {
-    if (!draftSuspect || !draftEvidence) return;
+    if (isCurrentTeamLocked || !draftSuspect || !draftEvidence) return;
     sfx.playEvidenceUnlock();
     const choice: TeamAccusation = {
       suspectId: draftSuspect,
       evidenceId: draftEvidence,
+      locked: true,
+      submittedAt: Date.now(),
     };
     onSetAccusation(activeTeam, choice);
+    setDraftSuspect(null);
+    setDraftEvidence(null);
 
-    // Automatically advance to the other team if they haven't chosen yet
     if (activeTeam === 'red' && !blueAccusation) {
       setActiveTeam('blue');
-      setDraftSuspect(null);
-      setDraftEvidence(null);
+    } else if (activeTeam === 'blue' && !redAccusation) {
+      setActiveTeam('red');
     }
   };
 
-  const bothReady = Boolean(redAccusation && blueAccusation);
+  const bothReady = isRedLocked && isBlueLocked;
   const currentTeamName = activeTeam === 'red' ? redTeamName : blueTeamName;
-
-  const getSuspectName = (id?: SuspectId) =>
-    CASE_01_ROYAL_JEWEL.suspects.find((s) => s.id === id)?.name_ar ?? '—';
-  const getEvidenceTitle = (id?: EvidenceId) =>
-    CASE_01_ROYAL_JEWEL.investigationEvidence.find((e) => e.id === id)?.title_ar ?? '—';
 
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col justify-between overflow-hidden">
@@ -98,33 +95,17 @@ export const AccusationStage: React.FC<AccusationStageProps> = ({
 
         <div className="text-center">
           <p className="text-xs font-bold text-[#F5C451]">
-            مرحلة الاتهام النهائي · ACCUSATION (+5 نقاط للاتهام الصحيح)
+            مرحلة الاتهام النهائي · ACCUSATION (+{trueAnswerBonus} نقطة للاتهام الصحيح)
           </p>
           <h2 className="text-lg md:text-2xl font-black text-white">
-            كل فريق يحدد المشتبه به والدليل الرئيسي بصورة مستقلة
+            كل فريق يثبّت اتهامه بسرية تامة قبل كشف الحقيقة
           </h2>
         </div>
 
-        <button
-          type="button"
-          onClick={() => {
-            sfx.playClick();
-            setHideLockedChoices((v) => !v);
-          }}
-          className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/15 border border-white/15 text-xs font-bold text-white cursor-pointer whitespace-nowrap"
-        >
-          {hideLockedChoices ? (
-            <>
-              <Eye className="w-4 h-4 text-[#F5C451]" />
-              <span>إظهار اختيارات الفريقين</span>
-            </>
-          ) : (
-            <>
-              <EyeOff className="w-4 h-4 text-[#F5C451]" />
-              <span>إخفاء الاختيارات (سرّي)</span>
-            </>
-          )}
-        </button>
+        <div className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#0F172A] border border-emerald-400/35 text-xs font-black text-emerald-300">
+          <EyeOff className="w-4 h-4" />
+          <span>الاختيارات مخفية وسرية حتى الكشف</span>
+        </div>
       </header>
 
       {/* Main Content */}
@@ -154,17 +135,18 @@ export const AccusationStage: React.FC<AccusationStageProps> = ({
                 </div>
                 <h3 className="text-lg font-black text-white truncate">{redTeamName}</h3>
                 <p className="text-xs font-bold text-white/80 truncate">
-                  {redAccusation
-                    ? hideLockedChoices
-                      ? 'تم تسجيل الاتهام بسرية ✓'
-                      : `المتهم: ${getSuspectName(redAccusation.suspectId)} · ${getEvidenceTitle(redAccusation.evidenceId)}`
-                    : 'بانتظار تحديد الاتهام...'}
+                  {isRedLocked
+                    ? 'تم قفل الاتهام نهائيًا وبسرية ✓ (مخفي عن المنافس)'
+                    : 'بانتظار تحديد وتثبيت الاتهام...'}
                 </p>
               </div>
             </div>
 
-            {redAccusation ? (
-              <CheckCircle2 className="w-7 h-7 text-[#34D399] shrink-0" />
+            {isRedLocked ? (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-950/80 border border-emerald-400/50 text-emerald-300 text-xs font-black shrink-0">
+                <Lock className="w-4 h-4" />
+                <span>مقفول</span>
+              </div>
             ) : (
               <span className="text-xs font-black text-[#F5C451] shrink-0">اختر الآن</span>
             )}
@@ -193,17 +175,18 @@ export const AccusationStage: React.FC<AccusationStageProps> = ({
                 </div>
                 <h3 className="text-lg font-black text-white truncate">{blueTeamName}</h3>
                 <p className="text-xs font-bold text-white/80 truncate">
-                  {blueAccusation
-                    ? hideLockedChoices
-                      ? 'تم تسجيل الاتهام بسرية ✓'
-                      : `المتهم: ${getSuspectName(blueAccusation.suspectId)} · ${getEvidenceTitle(blueAccusation.evidenceId)}`
-                    : 'بانتظار تحديد الاتهام...'}
+                  {isBlueLocked
+                    ? 'تم قفل الاتهام نهائيًا وبسرية ✓ (مخفي عن المنافس)'
+                    : 'بانتظار تحديد وتثبيت الاتهام...'}
                 </p>
               </div>
             </div>
 
-            {blueAccusation ? (
-              <CheckCircle2 className="w-7 h-7 text-[#34D399] shrink-0" />
+            {isBlueLocked ? (
+              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-950/80 border border-emerald-400/50 text-emerald-300 text-xs font-black shrink-0">
+                <Lock className="w-4 h-4" />
+                <span>مقفول</span>
+              </div>
             ) : (
               <span className="text-xs font-black text-[#F5C451] shrink-0">اختر الآن</span>
             )}
@@ -218,119 +201,160 @@ export const AccusationStage: React.FC<AccusationStageProps> = ({
           transition={{ duration: 0.2 }}
           className="game-panel rounded-3xl p-5 md:p-6 space-y-5"
         >
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
-            <div className="flex items-center gap-2.5">
-              <Swords className="w-5 h-5 text-[#F5C451]" />
-              <h3 className="text-xl font-black text-white">
-                تقديم اتهام: <span className="text-[#F5C451]">{currentTeamName}</span>
-              </h3>
+          {isCurrentTeamLocked ? (
+            <div className="py-10 text-center space-y-4">
+              <div className="w-16 h-16 rounded-2xl bg-emerald-500/15 border border-emerald-400/50 flex items-center justify-center mx-auto">
+                <CheckCircle2 className="w-9 h-9 text-emerald-300" />
+              </div>
+              <div className="space-y-1.5 max-w-lg mx-auto">
+                <h3 className="text-2xl font-black text-white">
+                  تم اعتماد وقفل اتهام {currentTeamName} نهائيًا!
+                </h3>
+                <p className="text-sm text-white/75 font-bold">
+                  الاتهام محفوظ بسرية تامة ولا يمكن تعديله أو استعراضه قبل بدء مرحلة الكشف النهائي حفاظًا على نزاهة المنافسة.
+                </p>
+              </div>
+              {bothReady ? (
+                <button
+                  type="button"
+                  onClick={() => {
+                    sfx.playDramaReveal();
+                    onRevealTruth();
+                  }}
+                  className="game-btn-gold inline-flex items-center gap-2.5 px-8 py-4 rounded-2xl text-lg font-black cursor-pointer"
+                >
+                  <span>كشف الحقيقة النهائية الآن!</span>
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => switchTeamTab(activeTeam === 'red' ? 'blue' : 'red')}
+                  className="game-btn-violet inline-flex items-center gap-2 px-6 py-3 rounded-2xl text-base font-black cursor-pointer"
+                >
+                  <span>
+                    الانتقال لتثبيت اتهام {activeTeam === 'red' ? blueTeamName : redTeamName}
+                  </span>
+                </button>
+              )}
             </div>
-            <span className="text-xs font-bold text-white/70">
-              الخطوة 1: اختر الجاني · الخطوة 2: اختر الدليل الرئيسي
-            </span>
-          </div>
+          ) : (
+            <>
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-white/10 pb-3">
+                <div className="flex items-center gap-2.5">
+                  <Swords className="w-5 h-5 text-[#F5C451]" />
+                  <h3 className="text-xl font-black text-white">
+                    تقديم اتهام: <span className="text-[#F5C451]">{currentTeamName}</span>
+                  </h3>
+                </div>
+                <span className="text-xs font-bold text-white/70">
+                  تنبيه: بعد الضغط على «تثبيت الاتهام» يُقفل الاختيار نهائيًا ويُخفى
+                </span>
+              </div>
 
-          {/* Step 1: Select Suspect */}
-          <div className="space-y-2.5">
-            <p className="text-sm font-black text-[#F5C451]">1. من هو الجاني الحقيقي؟</p>
-            <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              {CASE_01_ROYAL_JEWEL.suspects.map((suspect) => {
-                const selected = draftSuspect === suspect.id;
-                return (
-                  <button
-                    key={suspect.id}
-                    type="button"
-                    onClick={() => {
-                      sfx.playClick();
-                      setDraftSuspect(suspect.id);
-                    }}
-                    className={`rounded-2xl p-3 border-2 flex flex-col items-center gap-2 transition-all cursor-pointer ${
-                      selected
-                        ? 'bg-[#F5C451]/15 border-[#F5C451] shadow-lg scale-[1.02]'
-                        : 'bg-[#0B1020]/75 border-white/15 hover:border-white/40'
-                    }`}
-                  >
-                    <div className="w-full h-32 rounded-xl bg-white p-1.5 flex items-center justify-center overflow-hidden">
-                      <DetectiveImage
-                        src={suspect.portraitSrc}
-                        alt={suspect.name_ar}
-                        className="h-full w-auto object-contain"
-                      />
-                    </div>
-                    <span className="font-black text-white text-sm md:text-base">
-                      {suspect.name_ar}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+              {/* Step 1: Select Suspect */}
+              <div className="space-y-2.5">
+                <p className="text-sm font-black text-[#F5C451]">1. من هو الجاني الحقيقي؟</p>
+                <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+                  {CASE_01_ROYAL_JEWEL.suspects.map((suspect) => {
+                    const selected = draftSuspect === suspect.id;
+                    return (
+                      <button
+                        key={suspect.id}
+                        type="button"
+                        onClick={() => {
+                          sfx.playClick();
+                          setDraftSuspect(suspect.id);
+                        }}
+                        className={`rounded-2xl p-3 border-2 flex flex-col items-center gap-2 transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-[#F5C451]/15 border-[#F5C451] shadow-lg scale-[1.02]'
+                            : 'bg-[#0B1020]/75 border-white/15 hover:border-white/40'
+                        }`}
+                      >
+                        <div className="w-full h-32 rounded-xl bg-white p-1.5 flex items-center justify-center overflow-hidden">
+                          <DetectiveImage
+                            src={suspect.portraitSrc}
+                            alt={suspect.name_ar}
+                            className="h-full w-auto object-contain"
+                          />
+                        </div>
+                        <span className="font-black text-white text-sm md:text-base">
+                          {suspect.name_ar}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          {/* Step 2: Select Primary Supporting Evidence (1-5 only) */}
-          <div className="space-y-2.5">
-            <p className="text-sm font-black text-[#F5C451]">
-              2. ما الدليل الرئيسي الذي يستند إليه الاتهام؟
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-              {CASE_01_ROYAL_JEWEL.investigationEvidence.map((ev) => {
-                const selected = draftEvidence === ev.id;
-                return (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    onClick={() => {
-                      sfx.playClick();
-                      setDraftEvidence(ev.id);
-                    }}
-                    className={`rounded-xl p-3 border-2 text-right flex items-center gap-2.5 transition-all cursor-pointer ${
-                      selected
-                        ? 'bg-[#F5C451]/15 border-[#F5C451] text-white'
-                        : 'bg-[#0B1020]/75 border-white/15 text-white/80 hover:border-white/40'
-                    }`}
-                  >
-                    <span
-                      className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm shrink-0 tabular-nums ${
-                        selected
-                          ? 'bg-[#F5C451] text-[#10172A]'
-                          : 'bg-white/10 text-[#F5C451]'
-                      }`}
-                    >
-                      {ev.number}
-                    </span>
-                    <span className="text-xs md:text-sm font-extrabold leading-snug">
-                      {ev.title_ar}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
+              {/* Step 2: Select Primary Supporting Evidence (1-5 only) */}
+              <div className="space-y-2.5">
+                <p className="text-sm font-black text-[#F5C451]">
+                  2. ما الدليل الرئيسي الذي يستند إليه الاتهام؟
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
+                  {CASE_01_ROYAL_JEWEL.investigationEvidence.map((ev) => {
+                    const selected = draftEvidence === ev.id;
+                    return (
+                      <button
+                        key={ev.id}
+                        type="button"
+                        onClick={() => {
+                          sfx.playClick();
+                          setDraftEvidence(ev.id);
+                        }}
+                        className={`rounded-xl p-3 border-2 text-right flex items-center gap-2.5 transition-all cursor-pointer ${
+                          selected
+                            ? 'bg-[#F5C451]/15 border-[#F5C451] text-white'
+                            : 'bg-[#0B1020]/75 border-white/15 text-white/80 hover:border-white/40'
+                        }`}
+                      >
+                        <span
+                          className={`w-8 h-8 rounded-lg flex items-center justify-center font-black text-sm shrink-0 tabular-nums ${
+                            selected
+                              ? 'bg-[#F5C451] text-[#10172A]'
+                              : 'bg-white/10 text-[#F5C451]'
+                          }`}
+                        >
+                          {ev.number}
+                        </span>
+                        <span className="text-xs md:text-sm font-extrabold leading-snug">
+                          {ev.title_ar}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
 
-          {/* Lock Team Accusation + Proceed */}
-          <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
-            <button
-              type="button"
-              disabled={!draftSuspect || !draftEvidence}
-              onClick={handleLockTeamAccusation}
-              className="game-btn-violet flex items-center gap-2.5 px-6 py-3 rounded-2xl text-base font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
-            >
-              <Gavel className="w-5 h-5 text-[#F5C451]" />
-              <span>تثبيت اتهام {currentTeamName}</span>
-            </button>
+              {/* Lock Team Accusation + Proceed */}
+              <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-4">
+                <button
+                  type="button"
+                  disabled={!draftSuspect || !draftEvidence}
+                  onClick={handleLockTeamAccusation}
+                  className="game-btn-violet flex items-center gap-2.5 px-6 py-3 rounded-2xl text-base font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
+                >
+                  <Gavel className="w-5 h-5 text-[#F5C451]" />
+                  <span>قفل وتثبيت اتهام {currentTeamName} نهائيًا</span>
+                </button>
 
-            <button
-              type="button"
-              disabled={!bothReady}
-              onClick={() => {
-                sfx.playDramaReveal();
-                onRevealTruth();
-              }}
-              className="game-btn-gold flex items-center gap-2.5 px-8 py-3.5 rounded-2xl text-lg font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
-            >
-              <span>كشف الحقيقة النهائية!</span>
-              <ArrowLeft className="w-5 h-5" />
-            </button>
-          </div>
+                <button
+                  type="button"
+                  disabled={!bothReady}
+                  onClick={() => {
+                    sfx.playDramaReveal();
+                    onRevealTruth();
+                  }}
+                  className="game-btn-gold flex items-center gap-2.5 px-8 py-3.5 rounded-2xl text-lg font-black cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed whitespace-nowrap"
+                >
+                  <span>كشف الحقيقة النهائية!</span>
+                  <ArrowLeft className="w-5 h-5" />
+                </button>
+              </div>
+            </>
+          )}
         </motion.section>
       </main>
     </div>
