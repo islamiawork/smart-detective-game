@@ -684,34 +684,6 @@ export const TeacherPanelStage: React.FC<TeacherPanelStageProps> = ({
                 />
               </label>
               <label className="flex items-center justify-between gap-2 bg-[#10172A] px-3 py-2 rounded-xl border border-white/10 cursor-pointer">
-                <span className="font-bold text-white/85">أسئلة تحدي الاستجواب (بنك الأسئلة)</span>
-                <input
-                  type="checkbox"
-                  checked={settings.enableInterrogationQuestions}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      ...settings,
-                      enableInterrogationQuestions: e.target.checked,
-                    })
-                  }
-                  className="accent-[#F5C451] w-4 h-4"
-                />
-              </label>
-              <label className="flex items-center justify-between gap-2 bg-[#10172A] px-3 py-2 rounded-xl border border-white/10 cursor-pointer">
-                <span className="font-bold text-white/85">أقفال الأدلة المعرفية (القضية 2)</span>
-                <input
-                  type="checkbox"
-                  checked={settings.enableCase02CurriculumLocks}
-                  onChange={(e) =>
-                    onUpdateSettings({
-                      ...settings,
-                      enableCase02CurriculumLocks: e.target.checked,
-                    })
-                  }
-                  className="accent-[#F5C451] w-4 h-4"
-                />
-              </label>
-              <label className="flex items-center justify-between gap-2 bg-[#10172A] px-3 py-2 rounded-xl border border-white/10 cursor-pointer">
                 <span className="font-bold text-white/85">إظهار معلومات المرحلة للطلاب</span>
                 <input
                   type="checkbox"

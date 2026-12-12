@@ -3,12 +3,18 @@ import { motion } from 'motion/react';
 import { Award, Home, Printer, RotateCcw, Scale, Star, Trophy } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
 import { getCaseSuspect, getInvestigationEvidence } from '../../data/case01';
-import { TeamAccusation, TeamScoreBreakdown, TieBreakerRule } from '../../types/game';
+import {
+  SelectedCaseId,
+  TeamAccusation,
+  TeamScoreBreakdown,
+  TieBreakerRule,
+} from '../../types/game';
 import { computeEarnedBadges, resolveCompetitiveWinner } from '../../utils/questionBank';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
 interface VictoryStageProps {
+  caseId?: SelectedCaseId;
   missionTitle: string;
   redTeamName: string;
   blueTeamName: string;
@@ -55,6 +61,7 @@ function BreakdownRows({ breakdown }: { breakdown: TeamScoreBreakdown }) {
 }
 
 export const VictoryStage: React.FC<VictoryStageProps> = ({
+  caseId = 'case01',
   missionTitle,
   redTeamName,
   blueTeamName,
@@ -181,8 +188,8 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
             <div className="text-5xl font-black text-[#F5C451] tabular-nums">{result.redTotal}</div>
             {redAccusation && (
               <p className="text-xs font-bold text-white/75">
-                الاتهام: {getCaseSuspect(redAccusation.suspectId)?.name_ar ?? '—'} ·{' '}
-                {getInvestigationEvidence(redAccusation.evidenceId)?.title_ar ?? '—'}
+                الاتهام: {getCaseSuspect(redAccusation.suspectId, caseId)?.name_ar ?? '—'} ·{' '}
+                {getInvestigationEvidence(redAccusation.evidenceId, caseId)?.title_ar ?? '—'}
               </p>
             )}
             <BreakdownRows breakdown={redBreakdown} />
@@ -244,8 +251,8 @@ export const VictoryStage: React.FC<VictoryStageProps> = ({
             <div className="text-5xl font-black text-[#F5C451] tabular-nums">{result.blueTotal}</div>
             {blueAccusation && (
               <p className="text-xs font-bold text-white/75">
-                الاتهام: {getCaseSuspect(blueAccusation.suspectId)?.name_ar ?? '—'} ·{' '}
-                {getInvestigationEvidence(blueAccusation.evidenceId)?.title_ar ?? '—'}
+                الاتهام: {getCaseSuspect(blueAccusation.suspectId, caseId)?.name_ar ?? '—'} ·{' '}
+                {getInvestigationEvidence(blueAccusation.evidenceId, caseId)?.title_ar ?? '—'}
               </p>
             )}
             <BreakdownRows breakdown={blueBreakdown} />

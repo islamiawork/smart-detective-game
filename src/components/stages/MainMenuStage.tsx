@@ -246,7 +246,7 @@ export const MainMenuStage: React.FC<MainMenuStageProps> = ({
               <div className="text-right">
                 <div className="leading-tight">القضية 2 · لغز الخزنة المغلقة</div>
                 <div className="text-[11px] font-bold text-cyan-200/90">
-                  تحقيق جنائي سينمائي · 7 أدلة و4 مشتبه بهم
+                  التحقيق + بنك الـ 600 سؤال · 7 أدلة و4 مشتبه بهم
                 </div>
               </div>
             </button>

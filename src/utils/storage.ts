@@ -10,6 +10,7 @@ import {
   GameSettings,
   MatchHistoryRecord,
   Question,
+  SelectedCaseId,
   TeamAccusation,
   TeamId,
   TeamScoreBreakdown,
@@ -44,6 +45,7 @@ export function createEmptyBreakdown(): TeamScoreBreakdown {
 }
 
 export interface SavedMatchState {
+  selectedCase?: SelectedCaseId;
   roundQuestions: Question[];
   currentIndex: number;
   currentTurn?: TeamId;

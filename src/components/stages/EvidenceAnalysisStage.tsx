@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -9,13 +9,15 @@ import {
   PlusCircle,
   Search,
   Unlock,
+  Volume2,
   X,
 } from 'lucide-react';
-import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
+import { CASE_01_ROYAL_JEWEL, CaseBlueprint } from '../../data/case01';
 import { CaseEvidence, EvidenceId, TeamId } from '../../types/game';
 import { sfx } from '../../utils/sfx';
 
 interface EvidenceAnalysisStageProps {
+  caseBlueprint?: CaseBlueprint;
   redTeamName: string;
   blueTeamName: string;
   analysisPoints: number;
@@ -28,6 +30,7 @@ interface EvidenceAnalysisStageProps {
 }
 
 export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
+  caseBlueprint = CASE_01_ROYAL_JEWEL,
   redTeamName,
   blueTeamName,
   analysisPoints,
@@ -38,10 +41,15 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
   onContinue,
   onBack,
 }) => {
-  const investigationItems = CASE_01_ROYAL_JEWEL.investigationEvidence; // 1-5 strictly
+  const investigationItems = caseBlueprint.investigationEvidence;
   const [selectedId, setSelectedId] = useState<EvidenceId>(investigationItems[0].id);
   const [zoomedEvidence, setZoomedEvidence] = useState<CaseEvidence | null>(null);
   const [awardNotice, setAwardNotice] = useState<string | null>(null);
+
+  useEffect(() => {
+    setSelectedId(investigationItems[0].id);
+    setZoomedEvidence(null);
+  }, [caseBlueprint.case_id, investigationItems]);
 
   const selectedEvidence =
     investigationItems.find((e) => e.id === selectedId) ?? investigationItems[0];
@@ -49,6 +57,7 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
   const unlockedCount = investigationItems.filter((e) =>
     unlockedEvidenceIds.includes(e.id)
   ).length;
+  const totalCount = investigationItems.length;
 
   const grantAnalysis = (team: TeamId) => {
     if (analysisPoints <= 0) return;
@@ -82,15 +91,15 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
             غرفة تحليل الأدلة · EVIDENCE ANALYSIS
           </p>
           <h2 className="text-lg md:text-2xl font-black text-white">
-            تحليل القرائن والأدلة الخمسة (الدليل 6 سري حتى الكشف النهائي)
+            تحليل القرائن والأدلة ({totalCount} أدلة — {caseBlueprint.title_ar})
           </h2>
         </div>
 
         <div className="flex items-center gap-2">
           <span className="text-xs md:text-sm font-bold text-[#F5C451] tabular-nums">
-            الأدلة المتاحة: {unlockedCount} / 5
+            الأدلة المتاحة: {unlockedCount} / {totalCount}
           </span>
-          {unlockedCount < 5 && (
+          {unlockedCount < totalCount && (
             <button
               type="button"
               onClick={() => {
@@ -108,9 +117,9 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
 
       {/* Main Content */}
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
-        {/* Sidebar: Evidence 1-5 Cards + Locked Slot #6 */}
+        {/* Sidebar: Evidence Cards + Secret Final Slot */}
         <section className="lg:col-span-5 flex flex-col gap-3">
-          <div className="grid grid-cols-1 gap-2.5">
+          <div className="grid grid-cols-1 gap-2.5 max-h-[60vh] overflow-y-auto pl-1">
             {investigationItems.map((item) => {
               const unlocked = unlockedEvidenceIds.includes(item.id);
               const active = item.id === selectedEvidence.id;
@@ -160,18 +169,18 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
               );
             })}
 
-            {/* Strictly Locked Evidence 6 Slot */}
+            {/* Strictly Locked Final Reveal Slot */}
             <div className="rounded-2xl p-3.5 border border-dashed border-[#F5C451]/35 bg-[#0B1020]/70 flex items-center justify-between gap-3 opacity-85">
               <div className="flex items-center gap-3">
                 <div className="w-11 h-11 rounded-xl bg-white/5 border border-white/10 flex items-center justify-center font-black text-lg text-[#F5C451] tabular-nums shrink-0">
-                  6
+                  <Lock className="w-5 h-5" />
                 </div>
                 <div>
                   <p className="text-sm font-black text-white/85">
-                    الدليل السادس: موقع إخفاء الجوهرة
+                    {caseBlueprint.secretSlotTitleAr}
                   </p>
                   <p className="text-xs font-bold text-[#F5C451]/80">
-                    سري — يظهر فقط في مرحلة كشف الحقيقة النهائية
+                    {caseBlueprint.secretSlotSubtitleAr}
                   </p>
                 </div>
               </div>
@@ -228,17 +237,33 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
                   </h3>
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() => {
-                    sfx.playClick();
-                    setZoomedEvidence(selectedEvidence);
-                  }}
-                  className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
-                >
-                  <Eye className="w-4 h-4 text-[#F5C451]" />
-                  <span>تكبير بطاقة الدليل</span>
-                </button>
+                <div className="flex items-center gap-2">
+                  {selectedEvidence.audioQuote && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.playTapeClip();
+                        sfx.speakArabicOffline(selectedEvidence.audioQuote || '');
+                      }}
+                      className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/35 border border-cyan-400/50 text-xs font-black text-cyan-200 cursor-pointer"
+                    >
+                      <Volume2 className="w-4 h-4" />
+                      <span>سماع التسجيل</span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => {
+                      sfx.playClick();
+                      setZoomedEvidence(selectedEvidence);
+                    }}
+                    className="flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-bold text-white cursor-pointer"
+                  >
+                    <Eye className="w-4 h-4 text-[#F5C451]" />
+                    <span>تكبير بطاقة الدليل</span>
+                  </button>
+                </div>
               </div>
 
               {/* Individual Evidence Card Image */}
@@ -257,7 +282,13 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
                 />
               </div>
 
-              {/* Authoritative Case-01 Forensic Text */}
+              {selectedEvidence.audioQuote && (
+                <div className="rounded-xl bg-cyan-950/50 border border-cyan-400/35 px-4 py-2.5 text-center text-sm font-black text-cyan-200">
+                  التسجيل الملتقط: «{selectedEvidence.audioQuote}»
+                </div>
+              )}
+
+              {/* Authoritative Forensic Text */}
               <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 <div className="rounded-2xl bg-[#0B1020]/90 border border-white/15 p-4 space-y-1">
                   <p className="text-xs font-extrabold text-[#93C5FD]">ملخص الدليل</p>
@@ -304,7 +335,7 @@ export const EvidenceAnalysisStage: React.FC<EvidenceAnalysisStageProps> = ({
           {/* Continue to Accusation */}
           <div className="pt-3 border-t border-white/10 flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs md:text-sm font-bold text-white/70">
-              ناقش الفريقين في ربط الأدلة الخمسة بالمشتبه بهم قبل إعلان الاتهام
+              ناقش الفريقين في ربط الأدلة الـ {totalCount} بالمشتبه بهم قبل إعلان الاتهام
             </p>
             <button
               type="button"

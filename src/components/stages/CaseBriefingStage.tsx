@@ -9,6 +9,7 @@ interface CaseBriefingStageProps {
   missionTitle: string;
   caseStory: string;
   questionCount: number;
+  backdropSrc?: string;
   onContinue: () => void;
 }
 
@@ -16,6 +17,7 @@ export const CaseBriefingStage: React.FC<CaseBriefingStageProps> = ({
   missionTitle,
   caseStory,
   questionCount,
+  backdropSrc,
   onContinue,
 }) => {
   const [visibleChars, setVisibleChars] = useState(0);
@@ -38,6 +40,17 @@ export const CaseBriefingStage: React.FC<CaseBriefingStageProps> = ({
 
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col justify-center items-center px-4 md:px-10 py-8 overflow-hidden">
+      {backdropSrc && (
+        <div className="absolute inset-0 pointer-events-none">
+          <img
+            src={backdropSrc}
+            alt=""
+            aria-hidden="true"
+            className="w-full h-full object-cover opacity-20 blur-[2px]"
+          />
+          <div className="absolute inset-0 bg-gradient-to-b from-[#0B1020]/90 via-[#10172A]/80 to-[#0B1020]/95" />
+        </div>
+      )}
       <div className="absolute inset-0 detective-grid-overlay pointer-events-none" />
 
       <div className="relative z-10 max-w-6xl w-full flex flex-col gap-6">

@@ -1,6 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { GAME_ASSETS } from './constants/assets';
-import { CASE_01_ROYAL_JEWEL, INVESTIGATION_EVIDENCE_ORDER } from './data/case01';
+import {
+  getCaseBlueprint,
+  getInvestigationOrder,
+} from './data/case01';
 import {
   AnswerFeedback,
   EvidenceId,
@@ -56,14 +59,17 @@ import { FinalRevealStage } from './components/stages/FinalRevealStage';
 import { VictoryStage } from './components/stages/VictoryStage';
 import { TeacherPanelStage } from './components/stages/TeacherPanelStage';
 import { TeamsAndResultsStage } from './components/stages/TeamsAndResultsStage';
-import { Case02Workspace } from './components/case02/Case02Workspace';
 import { SettingsModal } from './components/SettingsModal';
 import { OfflineReadinessModal } from './components/OfflineReadinessModal';
 
 export default function App() {
   const [stage, setStage] = useState<GameStage>('INTRO');
   const [previousStage, setPreviousStage] = useState<GameStage>('MAIN_MENU');
-  const [selectedCase, setSelectedCase] = useState<SelectedCaseId>('case01');
+  // Active Match State (persisted to IndexedDB + localStorage)
+  const initialMatch = useMemo(() => loadMatchState(), []);
+  const [selectedCase, setSelectedCase] = useState<SelectedCaseId>(
+    () => initialMatch?.selectedCase ?? 'case01'
+  );
   const [rulesMode, setRulesMode] = useState<'how-to-play' | 'pre-match'>('how-to-play');
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [offlineModalOpen, setOfflineModalOpen] = useState(false);
@@ -75,8 +81,6 @@ export default function App() {
   const [sessionUsedIds, setSessionUsedIds] = useState<string[]>(() => loadSessionUsedIds());
   const [matchHistory, setMatchHistory] = useState<MatchHistoryRecord[]>(() => loadMatchHistory());
 
-  // Active Match State (persisted to IndexedDB + localStorage)
-  const initialMatch = useMemo(() => loadMatchState(), []);
   const [roundQuestions, setRoundQuestions] = useState<Question[]>(
     () => initialMatch?.roundQuestions ?? []
   );
@@ -127,30 +131,33 @@ export default function App() {
           if (Array.isArray(idbLastIds)) setLastRoundIds(idbLastIds);
           if (Array.isArray(idbSessionIds)) setSessionUsedIds(idbSessionIds);
           if (Array.isArray(idbHistory)) setMatchHistory(idbHistory);
-          if (idbM && idbM.roundQuestions.length > 0) {
-            setRoundQuestions(idbM.roundQuestions);
-            setCurrentIndex(idbM.currentIndex);
-            setCurrentTurn(idbM.currentTurn ?? (idbM.currentIndex % 2 === 0 ? 'red' : 'blue'));
-            setRedScore(idbM.redScore);
-            setBlueScore(idbM.blueScore);
-            setRedStars(idbM.redStars);
-            setBlueStars(idbM.blueStars);
-            setRedBreakdown(
-              idbM.redBreakdown ?? {
-                ...createEmptyBreakdown(),
-                questionPoints: idbM.redScore,
-              }
-            );
-            setBlueBreakdown(
-              idbM.blueBreakdown ?? {
-                ...createEmptyBreakdown(),
-                questionPoints: idbM.blueScore,
-              }
-            );
-            setUnlockedEvidenceIds(idbM.unlockedEvidenceIds ?? []);
-            setRedAccusation(idbM.redAccusation ?? null);
-            setBlueAccusation(idbM.blueAccusation ?? null);
-            setCulpritBonusAwarded(Boolean(idbM.culpritBonusAwarded));
+          if (idbM) {
+            if (idbM.selectedCase) setSelectedCase(idbM.selectedCase);
+            if (idbM.roundQuestions.length > 0) {
+              setRoundQuestions(idbM.roundQuestions);
+              setCurrentIndex(idbM.currentIndex);
+              setCurrentTurn(idbM.currentTurn ?? (idbM.currentIndex % 2 === 0 ? 'red' : 'blue'));
+              setRedScore(idbM.redScore);
+              setBlueScore(idbM.blueScore);
+              setRedStars(idbM.redStars);
+              setBlueStars(idbM.blueStars);
+              setRedBreakdown(
+                idbM.redBreakdown ?? {
+                  ...createEmptyBreakdown(),
+                  questionPoints: idbM.redScore,
+                }
+              );
+              setBlueBreakdown(
+                idbM.blueBreakdown ?? {
+                  ...createEmptyBreakdown(),
+                  questionPoints: idbM.blueScore,
+                }
+              );
+              setUnlockedEvidenceIds(idbM.unlockedEvidenceIds ?? []);
+              setRedAccusation(idbM.redAccusation ?? null);
+              setBlueAccusation(idbM.blueAccusation ?? null);
+              setCulpritBonusAwarded(Boolean(idbM.culpritBonusAwarded));
+            }
           }
         }
       )
@@ -177,6 +184,7 @@ export default function App() {
   // Persist active match progress to IndexedDB
   useEffect(() => {
     saveMatchState({
+      selectedCase,
       roundQuestions,
       currentIndex,
       currentTurn,
@@ -197,6 +205,7 @@ export default function App() {
       culpritBonusAwarded,
     });
   }, [
+    selectedCase,
     roundQuestions,
     currentIndex,
     currentTurn,
@@ -229,6 +238,13 @@ export default function App() {
     const selected = categoryFilteredQuestions.filter((q) => q.selectedForRound !== false);
     return selected.length > 0 ? selected : categoryFilteredQuestions;
   }, [categoryFilteredQuestions]);
+
+  const activeBlueprint = useMemo(() => getCaseBlueprint(selectedCase), [selectedCase]);
+  const activeEvidenceOrder = useMemo(() => getInvestigationOrder(selectedCase), [selectedCase]);
+  const activeMissionTitle =
+    selectedCase === 'case01' ? settings.missionTitle : activeBlueprint.title_ar;
+  const activeCaseStory =
+    selectedCase === 'case01' ? settings.caseStory : activeBlueprint.story_ar;
 
   const effectiveQuestionCount = useMemo(() => {
     if (activeQuestionPool.length === 0) return 0;
@@ -316,10 +332,6 @@ export default function App() {
   );
 
   const handleStartMissionFlow = () => {
-    if (selectedCase === 'case02') {
-      setStage('CASE_02');
-      return;
-    }
     prepareNewMatch();
     setStage('CASE_BRIEFING');
   };
@@ -336,7 +348,7 @@ export default function App() {
       let pointsAwarded = 0;
 
       if (isCorrect) {
-        const nextEvidence = INVESTIGATION_EVIDENCE_ORDER.find(
+        const nextEvidence = activeEvidenceOrder.find(
           (id) => !unlockedEvidenceIds.includes(id)
         );
         const qPts = Math.max(1, settings.questionPoints || 1);
@@ -386,6 +398,7 @@ export default function App() {
       });
     },
     [
+      activeEvidenceOrder,
       currentIndex,
       currentTurn,
       feedback,
@@ -554,15 +567,17 @@ export default function App() {
 
       {stage === 'CASE_BRIEFING' && (
         <CaseBriefingStage
-          missionTitle={settings.missionTitle}
-          caseStory={settings.caseStory}
+          missionTitle={activeMissionTitle}
+          caseStory={activeCaseStory}
           questionCount={roundQuestions.length || effectiveQuestionCount}
+          backdropSrc={activeBlueprint.briefingBackdropSrc}
           onContinue={() => setStage('CRIME_SCENE')}
         />
       )}
 
       {stage === 'CRIME_SCENE' && (
         <CrimeSceneStage
+          caseBlueprint={activeBlueprint}
           onBack={() => setStage('CASE_BRIEFING')}
           onContinue={() => setStage('SUSPECTS')}
         />
@@ -570,6 +585,7 @@ export default function App() {
 
       {stage === 'SUSPECTS' && (
         <SuspectsStage
+          caseBlueprint={activeBlueprint}
           onBack={() => setStage('CRIME_SCENE')}
           onContinue={() => {
             setRulesMode('pre-match');
@@ -581,6 +597,8 @@ export default function App() {
       {stage === 'RULES' && (
         <RulesStage
           questionCount={roundQuestions.length || effectiveQuestionCount}
+          evidenceCount={activeBlueprint.investigationEvidence.length}
+          trueAnswerBonus={settings.trueAnswerBonus}
           mode={rulesMode}
           onContinue={() => {
             if (rulesMode === 'pre-match') {
@@ -597,7 +615,8 @@ export default function App() {
 
       {stage === 'GAMEPLAY' && (
         <GameplayStage
-          missionTitle={settings.missionTitle}
+          caseBlueprint={activeBlueprint}
+          missionTitle={activeMissionTitle}
           questions={roundQuestions}
           currentIndex={currentIndex}
           currentTurn={currentTurn}
@@ -648,6 +667,7 @@ export default function App() {
 
       {stage === 'INTERROGATIONS' && (
         <InterrogationsStage
+          caseBlueprint={activeBlueprint}
           onExitToMenu={() => setStage('MAIN_MENU')}
           onContinue={() => setStage('EVIDENCE_ANALYSIS')}
         />
@@ -655,6 +675,7 @@ export default function App() {
 
       {stage === 'EVIDENCE_ANALYSIS' && (
         <EvidenceAnalysisStage
+          caseBlueprint={activeBlueprint}
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
           analysisPoints={settings.analysisPoints}
@@ -663,7 +684,7 @@ export default function App() {
             setUnlockedEvidenceIds((prev) => (prev.includes(id) ? prev : [...prev, id]))
           }
           onUnlockAllInvestigation={() =>
-            setUnlockedEvidenceIds([...INVESTIGATION_EVIDENCE_ORDER])
+            setUnlockedEvidenceIds([...activeEvidenceOrder])
           }
           onAwardAnalysisPoints={(team) => {
             const pts = Math.max(0, settings.analysisPoints || 0);
@@ -683,6 +704,7 @@ export default function App() {
 
       {stage === 'ACCUSATION' && (
         <AccusationStage
+          caseBlueprint={activeBlueprint}
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
           trueAnswerBonus={settings.trueAnswerBonus}
@@ -695,7 +717,7 @@ export default function App() {
           onBack={() => setStage('EVIDENCE_ANALYSIS')}
           onRevealTruth={() => {
             if (!culpritBonusAwarded) {
-              const culpritId = CASE_01_ROYAL_JEWEL.case_truth.culprit_id;
+              const culpritId = activeBlueprint.case_truth.culprit_id;
               const bonus = Math.max(0, settings.trueAnswerBonus || 20);
               const redHit = redAccusation?.suspectId === culpritId ? bonus : 0;
               const blueHit = blueAccusation?.suspectId === culpritId ? bonus : 0;
@@ -719,9 +741,9 @@ export default function App() {
                 settings.tieBreakerRule
               );
               recordCompletedMatch({
-                id: `c01_${Date.now()}`,
-                caseId: 'case01',
-                caseTitle: settings.missionTitle,
+                id: `${selectedCase === 'case02' ? 'c02' : 'c01'}_${Date.now()}`,
+                caseId: selectedCase,
+                caseTitle: activeMissionTitle,
                 playedAt: Date.now(),
                 redTeamName: settings.redTeamName,
                 blueTeamName: settings.blueTeamName,
@@ -743,6 +765,7 @@ export default function App() {
 
       {stage === 'FINAL_REVEAL' && (
         <FinalRevealStage
+          caseBlueprint={activeBlueprint}
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
           trueAnswerBonus={settings.trueAnswerBonus}
@@ -754,7 +777,8 @@ export default function App() {
 
       {stage === 'VICTORY' && (
         <VictoryStage
-          missionTitle={settings.missionTitle}
+          caseId={selectedCase}
+          missionTitle={activeMissionTitle}
           redTeamName={settings.redTeamName}
           blueTeamName={settings.blueTeamName}
           redBreakdown={redBreakdown}
@@ -832,24 +856,6 @@ export default function App() {
             }
             setStage(previousStage);
           }}
-        />
-      )}
-
-      {stage === 'CASE_02' && (
-        <Case02Workspace
-          settings={settings}
-          questionPool={activeQuestionPool}
-          sessionUsedIds={sessionUsedIds}
-          onConsumeQuestionId={(id) => registerUsedQuestionIds([id])}
-          onUpdateSettings={handleUpdateSettings}
-          onRecordMatchResult={recordCompletedMatch}
-          onToggleSound={() => {
-            const nextEnabled = !settings.soundEnabled;
-            handleUpdateSettings({ ...settings, soundEnabled: nextEnabled });
-            sfx.configure(nextEnabled, settings.soundVolume);
-            if (nextEnabled) sfx.playClick();
-          }}
-          onExitToMenu={() => setStage('MAIN_MENU')}
         />
       )}
 

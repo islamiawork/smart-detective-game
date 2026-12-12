@@ -11,12 +11,13 @@ import {
   Swords,
 } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
-import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
+import { CASE_01_ROYAL_JEWEL, CaseBlueprint } from '../../data/case01';
 import { EvidenceId, SuspectId, TeamAccusation, TeamId } from '../../types/game';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
 interface AccusationStageProps {
+  caseBlueprint?: CaseBlueprint;
   redTeamName: string;
   blueTeamName: string;
   trueAnswerBonus: number;
@@ -28,6 +29,7 @@ interface AccusationStageProps {
 }
 
 export const AccusationStage: React.FC<AccusationStageProps> = ({
+  caseBlueprint = CASE_01_ROYAL_JEWEL,
   redTeamName,
   blueTeamName,
   trueAnswerBonus,
@@ -254,9 +256,11 @@ export const AccusationStage: React.FC<AccusationStageProps> = ({
 
               {/* Step 1: Select Suspect */}
               <div className="space-y-2.5">
-                <p className="text-sm font-black text-[#F5C451]">1. من هو الجاني الحقيقي؟</p>
+                <p className="text-sm font-black text-[#F5C451]">
+                  {caseBlueprint.accusationQuestionAr}
+                </p>
                 <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-                  {CASE_01_ROYAL_JEWEL.suspects.map((suspect) => {
+                  {caseBlueprint.suspects.map((suspect) => {
                     const selected = draftSuspect === suspect.id;
                     return (
                       <button
@@ -288,13 +292,19 @@ export const AccusationStage: React.FC<AccusationStageProps> = ({
                 </div>
               </div>
 
-              {/* Step 2: Select Primary Supporting Evidence (1-5 only) */}
+              {/* Step 2: Select Primary Supporting Evidence */}
               <div className="space-y-2.5">
                 <p className="text-sm font-black text-[#F5C451]">
                   2. ما الدليل الرئيسي الذي يستند إليه الاتهام؟
                 </p>
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-2.5">
-                  {CASE_01_ROYAL_JEWEL.investigationEvidence.map((ev) => {
+                <div
+                  className={`grid grid-cols-1 sm:grid-cols-2 gap-2.5 ${
+                    caseBlueprint.investigationEvidence.length > 5
+                      ? 'lg:grid-cols-4'
+                      : 'lg:grid-cols-5'
+                  }`}
+                >
+                  {caseBlueprint.investigationEvidence.map((ev) => {
                     const selected = draftEvidence === ev.id;
                     return (
                       <button

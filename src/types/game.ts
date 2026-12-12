@@ -13,8 +13,7 @@ export type GameStage =
   | 'FINAL_REVEAL'
   | 'VICTORY'
   | 'TEACHER_PANEL'
-  | 'TEAMS_RESULTS'
-  | 'CASE_02';
+  | 'TEAMS_RESULTS';
 
 export type TeamId = 'red' | 'blue';
 
@@ -72,7 +71,11 @@ export type SuspectId =
   | 'suspect_curator'
   | 'suspect_businessman'
   | 'suspect_archaeologist'
-  | 'suspect_guard';
+  | 'suspect_guard'
+  | 'samer'
+  | 'yousef'
+  | 'fouad'
+  | 'adam';
 
 export type EvidenceId =
   | 'evidence_01'
@@ -80,13 +83,21 @@ export type EvidenceId =
   | 'evidence_03'
   | 'evidence_04'
   | 'evidence_05'
-  | 'evidence_06';
+  | 'evidence_06'
+  | 'ev01'
+  | 'ev02'
+  | 'ev03'
+  | 'ev04'
+  | 'ev05'
+  | 'ev06'
+  | 'ev07';
 
 export interface CaseSuspect {
   id: SuspectId;
   name_ar: string;
   role_ar: string;
   portraitSrc: string;
+  backdropSrc?: string;
   visual_identity: string;
   statement_ar: string;
   question_ar: string;
@@ -105,6 +116,16 @@ export interface CaseEvidence {
   stage: 'investigation' | 'final_reveal_only';
   logic_note: string;
   imageSrc: string;
+  audioQuote?: string;
+}
+
+export interface CaseHotspotSpec {
+  id: string;
+  number: string;
+  title: string;
+  detail: string;
+  xPercent: number;
+  yPercent: number;
 }
 
 export interface CaseTimelineItem {

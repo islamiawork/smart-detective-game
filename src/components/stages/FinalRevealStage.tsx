@@ -7,14 +7,21 @@ import {
   Eye,
   Gem,
   ShieldAlert,
+  Volume2,
   XCircle,
 } from 'lucide-react';
-import { GAME_ASSETS } from '../../constants/assets';
-import { CASE_01_ROYAL_JEWEL, getCaseSuspect, getInvestigationEvidence } from '../../data/case01';
+import {
+  CASE_01_ROYAL_JEWEL,
+  CaseBlueprint,
+  getCaseSuspect,
+  getInvestigationEvidence,
+} from '../../data/case01';
 import { TeamAccusation } from '../../types/game';
+import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
 interface FinalRevealStageProps {
+  caseBlueprint?: CaseBlueprint;
   redTeamName: string;
   blueTeamName: string;
   trueAnswerBonus: number;
@@ -26,6 +33,7 @@ interface FinalRevealStageProps {
 type RevealTab = 'truth' | 'evidence6' | 'timeline';
 
 export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
+  caseBlueprint = CASE_01_ROYAL_JEWEL,
   redTeamName,
   blueTeamName,
   trueAnswerBonus,
@@ -36,13 +44,14 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
   const [activeTab, setActiveTab] = useState<RevealTab>('truth');
 
   useEffect(() => {
+    setActiveTab('truth');
     sfx.playDramaReveal();
-  }, []);
+  }, [caseBlueprint.case_id]);
 
-  const culpritId = CASE_01_ROYAL_JEWEL.case_truth.culprit_id;
+  const culpritId = caseBlueprint.case_truth.culprit_id;
   const redCorrect = redAccusation?.suspectId === culpritId;
   const blueCorrect = blueAccusation?.suspectId === culpritId;
-  const evidence6 = CASE_01_ROYAL_JEWEL.finalRevealEvidence;
+  const finalRevealEv = caseBlueprint.finalRevealEvidence;
 
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col justify-between overflow-hidden">
@@ -69,7 +78,7 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                 : 'text-white/75 hover:text-white'
             }`}
           >
-            الجاني والحكم النهائي
+            الحقيقة والحكم النهائي
           </button>
           <button
             type="button"
@@ -83,7 +92,7 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                 : 'text-white/75 hover:text-white'
             }`}
           >
-            الدليل 6: مكان الجوهرة
+            {caseBlueprint.revealTabTitleAr}
           </button>
           <button
             type="button"
@@ -97,7 +106,7 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                 : 'text-white/75 hover:text-white'
             }`}
           >
-            التسلسل الزمني للجريمة
+            التسلسل الزمني للأحداث
           </button>
         </div>
 
@@ -123,33 +132,57 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
             transition={{ duration: 0.35 }}
             className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch"
           >
-            {/* Official Guilty Reveal Graphic */}
-            <div className="lg:col-span-7 rounded-3xl overflow-hidden border-2 border-[#F5C451]/60 bg-[#0B1020] shadow-2xl flex items-center justify-center">
+            {/* Official Reveal Graphic */}
+            <div className="lg:col-span-7 rounded-3xl overflow-hidden border-2 border-[#F5C451]/60 bg-[#0B1020] shadow-2xl flex flex-col items-center justify-center relative">
               <img
-                src={GAME_ASSETS.finalRevealBoard}
-                alt="كشف الحقيقة: حارس المتحف هو الجاني"
+                src={caseBlueprint.revealBoardSrc}
+                alt={caseBlueprint.revealBoardAltAr}
                 className="w-full h-full max-h-[500px] object-contain"
                 draggable={false}
               />
+
+              {caseBlueprint.revealFounder && (
+                <div className="w-full p-4 bg-[#0B1020]/95 border-t border-white/10 flex items-center gap-4">
+                  <div className="w-16 h-16 rounded-2xl overflow-hidden border-2 border-cyan-400/60 shrink-0 bg-white">
+                    <DetectiveImage
+                      src={caseBlueprint.revealFounder.imageSrc}
+                      alt={caseBlueprint.revealFounder.name_ar}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-xs font-black text-cyan-300">
+                      {caseBlueprint.revealFounder.name_ar} · {caseBlueprint.revealFounder.role_ar}
+                    </p>
+                    <p className="text-xs sm:text-sm font-bold text-white/90 leading-relaxed line-clamp-2 mt-0.5">
+                      {caseBlueprint.revealFounder.fullRecordingText}
+                    </p>
+                  </div>
+                </div>
+              )}
             </div>
 
             {/* Truth Breakdown & Team Verdicts */}
             <div className="lg:col-span-5 game-panel rounded-3xl p-5 md:p-6 flex flex-col justify-between gap-4">
               <div className="space-y-3">
                 <div className="border-b border-white/10 pb-3">
-                  <p className="text-xs font-extrabold text-[#EF4444]">الجاني الحقيقي</p>
+                  <p className="text-xs font-extrabold text-[#EF4444]">
+                    {caseBlueprint.revealCulpritHeadingAr}
+                  </p>
                   <h3 className="text-2xl md:text-3xl font-black text-white">
-                    {CASE_01_ROYAL_JEWEL.case_truth.culprit_name_ar}
+                    {caseBlueprint.case_truth.culprit_name_ar}
                   </h3>
                 </div>
 
                 <div className="rounded-2xl bg-[#0B1020]/90 border border-white/15 p-4 space-y-1.5">
-                  <p className="text-xs font-extrabold text-[#F5C451]">كيف تمت السرقة؟</p>
+                  <p className="text-xs font-extrabold text-[#F5C451]">
+                    {caseBlueprint.revealMethodHeadingAr}
+                  </p>
                   <p className="text-sm md:text-base font-bold text-white/90 leading-relaxed">
-                    {CASE_01_ROYAL_JEWEL.case_truth.method_summary}
+                    {caseBlueprint.case_truth.method_summary}
                   </p>
                   <p className="text-xs font-bold text-[#93C5FD] pt-1">
-                    {CASE_01_ROYAL_JEWEL.case_truth.accomplice_status}
+                    {caseBlueprint.case_truth.accomplice_status}
                   </p>
                 </div>
 
@@ -165,10 +198,10 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                     <Gem className="w-5 h-5 text-[#F5C451] shrink-0" />
                     <div>
                       <p className="text-sm font-black text-white">
-                        عرض الدليل السادس الحاسم
+                        عرض {caseBlueprint.revealTabTitleAr}
                       </p>
                       <p className="text-xs font-bold text-white/75">
-                        {CASE_01_ROYAL_JEWEL.case_truth.final_location}
+                        {caseBlueprint.case_truth.final_location}
                       </p>
                     </div>
                   </div>
@@ -190,11 +223,18 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-black text-white truncate">{redTeamName}</p>
                     <p className="text-xs font-bold text-white/85">
-                      اتهم: {redAccusation ? getCaseSuspect(redAccusation.suspectId)?.name_ar : '—'}
+                      اتهم:{' '}
+                      {redAccusation
+                        ? getCaseSuspect(redAccusation.suspectId, caseBlueprint.case_id)?.name_ar
+                        : '—'}
                     </p>
                     {redAccusation && (
                       <p className="text-[11px] font-semibold text-white/65 truncate">
-                        الدليل المساند: {getInvestigationEvidence(redAccusation.evidenceId)?.title_ar ?? '—'}
+                        الدليل المساند:{' '}
+                        {getInvestigationEvidence(
+                          redAccusation.evidenceId,
+                          caseBlueprint.case_id
+                        )?.title_ar ?? '—'}
                       </p>
                     )}
                   </div>
@@ -202,7 +242,9 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                     {redCorrect ? (
                       <>
                         <CheckCircle2 className="w-5 h-5 text-[#34D399]" />
-                        <span className="text-[#34D399] tabular-nums">+{trueAnswerBonus} نقطة</span>
+                        <span className="text-[#34D399] tabular-nums">
+                          +{trueAnswerBonus} نقطة
+                        </span>
                       </>
                     ) : (
                       <>
@@ -223,11 +265,18 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                   <div className="min-w-0 space-y-0.5">
                     <p className="text-sm font-black text-white truncate">{blueTeamName}</p>
                     <p className="text-xs font-bold text-white/85">
-                      اتهم: {blueAccusation ? getCaseSuspect(blueAccusation.suspectId)?.name_ar : '—'}
+                      اتهم:{' '}
+                      {blueAccusation
+                        ? getCaseSuspect(blueAccusation.suspectId, caseBlueprint.case_id)?.name_ar
+                        : '—'}
                     </p>
                     {blueAccusation && (
                       <p className="text-[11px] font-semibold text-white/65 truncate">
-                        الدليل المساند: {getInvestigationEvidence(blueAccusation.evidenceId)?.title_ar ?? '—'}
+                        الدليل المساند:{' '}
+                        {getInvestigationEvidence(
+                          blueAccusation.evidenceId,
+                          caseBlueprint.case_id
+                        )?.title_ar ?? '—'}
                       </p>
                     )}
                   </div>
@@ -235,7 +284,9 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
                     {blueCorrect ? (
                       <>
                         <CheckCircle2 className="w-5 h-5 text-[#34D399]" />
-                        <span className="text-[#34D399] tabular-nums">+{trueAnswerBonus} نقطة</span>
+                        <span className="text-[#34D399] tabular-nums">
+                          +{trueAnswerBonus} نقطة
+                        </span>
                       </>
                     ) : (
                       <>
@@ -259,8 +310,8 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
           >
             <div className="lg:col-span-7 rounded-2xl overflow-hidden border-2 border-[#F5C451]/60 bg-[#0B1020]">
               <img
-                src={evidence6.imageSrc}
-                alt={evidence6.title_ar}
+                src={finalRevealEv.imageSrc}
+                alt={finalRevealEv.title_ar}
                 className="w-full max-h-[460px] object-contain"
                 draggable={false}
               />
@@ -268,20 +319,50 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
             <div className="lg:col-span-5 space-y-4">
               <div className="space-y-1">
                 <p className="text-xs font-extrabold text-[#F5C451]">
-                  الدليل السادس · {evidence6.strength}
+                  {finalRevealEv.strength}
                 </p>
                 <h3 className="text-2xl md:text-3xl font-black text-white">
-                  {evidence6.title_ar}
+                  {finalRevealEv.title_ar}
                 </h3>
               </div>
               <p className="text-base md:text-lg font-bold text-white/95 leading-relaxed">
-                {evidence6.description_ar}
+                {finalRevealEv.description_ar}
               </p>
-              <div className="rounded-2xl bg-[#0B1020]/90 border border-white/15 p-4">
-                <p className="text-xs font-extrabold text-[#93C5FD] mb-1">الدافع الحقيقي</p>
+
+              {caseBlueprint.revealFounder && (
+                <div className="rounded-2xl bg-cyan-950/45 border border-cyan-400/40 p-4 space-y-2">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-xs font-black text-cyan-300">
+                      التسجيل الصوتي الكامل من داخل الخزنة
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        sfx.playTapeClip();
+                        sfx.speakArabicOffline(caseBlueprint.revealFounder?.fullRecordingText || '');
+                      }}
+                      className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-cyan-500/20 hover:bg-cyan-500/35 text-[11px] font-black text-cyan-200 cursor-pointer"
+                    >
+                      <Volume2 className="w-3.5 h-3.5" />
+                      <span>قراءة التسجيل</span>
+                    </button>
+                  </div>
+                  <p className="text-sm font-bold text-white leading-relaxed">
+                    {caseBlueprint.revealFounder.fullRecordingText}
+                  </p>
+                </div>
+              )}
+
+              <div className="rounded-2xl bg-[#0B1020]/90 border border-white/15 p-4 space-y-1">
+                <p className="text-xs font-extrabold text-[#93C5FD]">الدافع والهدف الحقيقي</p>
                 <p className="text-sm md:text-base font-bold text-white/90">
-                  {CASE_01_ROYAL_JEWEL.case_truth.motive}
+                  {caseBlueprint.case_truth.motive}
                 </p>
+                {caseBlueprint.revealFounder && (
+                  <p className="text-xs font-black text-[#F5C451] pt-2">
+                    {caseBlueprint.revealFounder.closingQuote}
+                  </p>
+                )}
               </div>
             </div>
           </motion.div>
@@ -296,10 +377,10 @@ export const FinalRevealStage: React.FC<FinalRevealStageProps> = ({
           >
             <div className="flex items-center gap-2 text-[#F5C451] font-black text-lg border-b border-white/10 pb-3">
               <Clock className="w-5 h-5" />
-              <span>التسلسل الزمني الكامل لسرقة الجوهرة الملكية</span>
+              <span>التسلسل الزمني الكامل — {caseBlueprint.title_ar}</span>
             </div>
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-3.5">
-              {CASE_01_ROYAL_JEWEL.timeline.map((step, idx) => (
+              {caseBlueprint.timeline.map((step, idx) => (
                 <div
                   key={idx}
                   className="rounded-2xl bg-[#0B1020]/90 border border-white/15 p-4 space-y-2"

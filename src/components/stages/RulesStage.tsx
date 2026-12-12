@@ -5,12 +5,16 @@ import { sfx } from '../../utils/sfx';
 
 interface RulesStageProps {
   questionCount: number;
+  evidenceCount?: number;
+  trueAnswerBonus?: number;
   mode: 'how-to-play' | 'pre-match';
   onContinue: () => void;
 }
 
 export const RulesStage: React.FC<RulesStageProps> = ({
   questionCount,
+  evidenceCount = 5,
+  trueAnswerBonus = 20,
   mode,
   onContinue,
 }) => {
@@ -25,8 +29,8 @@ export const RulesStage: React.FC<RulesStageProps> = ({
     {
       icon: HelpCircle,
       number: '02',
-      title: `${questionCount} أسئلة و5 أدلة`,
-      desc: 'كل إجابة صحيحة تمنح نقطة وتفتح دليلاً جديداً من أدلة القضية حتى اكتمال الأدلة الخمسة.',
+      title: `${questionCount} أسئلة و${evidenceCount} أدلة`,
+      desc: `كل إجابة صحيحة تمنح نقاطًا وتفتح دليلًا جديدًا من أدلة القضية حتى اكتمال الأدلة الـ ${evidenceCount}.`,
       accent: 'text-[#93C5FD]',
     },
     {
@@ -46,15 +50,15 @@ export const RulesStage: React.FC<RulesStageProps> = ({
     {
       icon: Star,
       number: '05',
-      title: 'نقاط الأسئلة والاتهام (+5)',
-      desc: 'الإجابة الصحيحة تمنح نقطة واحدة، وبعد الاستجواب وتحليل الأدلة يمنح الاتهام الصحيح 5 نقاط إضافية!',
+      title: `نقاط الأسئلة والاتهام (+${trueAnswerBonus})`,
+      desc: `كل سؤال صحيح يمنح نقاطًا، وبعد الاستجواب وتحليل الأدلة يمنح الاتهام الصحيح +${trueAnswerBonus} نقطة إضافية!`,
       accent: 'text-[#F5C451]',
     },
     {
       icon: Trophy,
       number: '06',
       title: 'كشف الحقيقة والفوز',
-      desc: 'بعد اختيار كل فريق للجاني والدليل الرئيسي، تُكشف الحقيقة ويُعلن الفريق الفائز بالمجموع الأعلى.',
+      desc: 'بعد تثبيت كل فريق لاتهامه السري والدليل الرئيسي، تُكشف الحقيقة ويُعلن الفريق الفائز بالمجموع الأعلى.',
       accent: 'text-[#FDA4AF]',
     },
   ];

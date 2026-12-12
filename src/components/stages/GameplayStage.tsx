@@ -17,12 +17,13 @@ import {
   XCircle,
 } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
-import { getInvestigationEvidence } from '../../data/case01';
+import { CASE_01_ROYAL_JEWEL, CaseBlueprint, getInvestigationEvidence } from '../../data/case01';
 import { AnswerFeedback, EvidenceId, Question, TeamId, TeamScoreBreakdown } from '../../types/game';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
 interface GameplayStageProps {
+  caseBlueprint?: CaseBlueprint;
   missionTitle: string;
   questions: Question[];
   currentIndex: number;
@@ -54,6 +55,7 @@ interface GameplayStageProps {
 const OPTION_LETTERS = ['A', 'B', 'C', 'D'] as const;
 
 export const GameplayStage: React.FC<GameplayStageProps> = ({
+  caseBlueprint = CASE_01_ROYAL_JEWEL,
   missionTitle,
   questions,
   currentIndex,
@@ -85,11 +87,12 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
 
   const currentQuestion = questions[currentIndex];
   const totalQuestions = questions.length;
+  const totalEvidenceCount = caseBlueprint.investigationEvidence.length;
   const progressPercent =
     totalQuestions > 0 ? ((currentIndex + (feedback ? 1 : 0)) / totalQuestions) * 100 : 0;
   const isLastQuestion = currentIndex >= totalQuestions - 1;
   const unlockedEvidence = feedback?.unlockedEvidenceId
-    ? getInvestigationEvidence(feedback.unlockedEvidenceId)
+    ? getInvestigationEvidence(feedback.unlockedEvidenceId, caseBlueprint.case_id)
     : undefined;
 
   useEffect(() => {
@@ -180,7 +183,9 @@ export const GameplayStage: React.FC<GameplayStageProps> = ({
           {showStageInfoBar && (
             <div className="flex-1 min-w-[200px] max-w-lg mx-auto">
               <div className="flex items-center justify-between text-xs font-bold text-white/75 mb-1.5 tabular-nums">
-                <span>تقدم القضية · الأدلة المفتوحة {unlockedEvidenceIds.length}/5</span>
+                <span>
+                  تقدم القضية · الأدلة المفتوحة {unlockedEvidenceIds.length}/{totalEvidenceCount}
+                </span>
                 <span>{Math.round(progressPercent)}%</span>
               </div>
               <div className="h-3.5 w-full rounded-full bg-[#19233D] border border-white/15 overflow-hidden p-0.5">

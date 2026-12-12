@@ -268,9 +268,7 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
             {/* Question Count (Case 01 round or base challenge pool) */}
             <div className="w-full space-y-2 border-t border-white/10 pt-2.5">
               <div className="flex items-center justify-between text-xs font-bold text-white/90">
-                <span>
-                  {selectedCase === 'case01' ? 'عدد أسئلة الجولة:' : 'الحد الأقصى للأسئلة:'}
-                </span>
+                <span>عدد أسئلة الجولة:</span>
                 <span className="text-[#F5C451] tabular-nums">{effectiveQuestionCount} سؤال</span>
               </div>
 
@@ -461,7 +459,7 @@ export const MatchSetupStage: React.FC<MatchSetupStageProps> = ({
 
             <button
               type="button"
-              disabled={availableQuestionCount === 0 && selectedCase === 'case01'}
+              disabled={availableQuestionCount === 0}
               onClick={() => {
                 sfx.playTransition();
                 onStartMission();

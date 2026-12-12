@@ -1,31 +1,42 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, UserCheck, Users } from 'lucide-react';
-import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
+import { CASE_01_ROYAL_JEWEL, CaseBlueprint } from '../../data/case01';
 import { SuspectId } from '../../types/game';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
 interface SuspectsStageProps {
+  caseBlueprint?: CaseBlueprint;
   onContinue: () => void;
   onBack: () => void;
 }
 
-export const SuspectsStage: React.FC<SuspectsStageProps> = ({ onContinue, onBack }) => {
+export const SuspectsStage: React.FC<SuspectsStageProps> = ({
+  caseBlueprint = CASE_01_ROYAL_JEWEL,
+  onContinue,
+  onBack,
+}) => {
   const [selectedSuspectId, setSelectedSuspectId] = useState<SuspectId>(
-    CASE_01_ROYAL_JEWEL.suspects[0].id
+    caseBlueprint.suspects[0].id
   );
 
+  useEffect(() => {
+    setSelectedSuspectId(caseBlueprint.suspects[0].id);
+  }, [caseBlueprint]);
+
   const selectedSuspect =
-    CASE_01_ROYAL_JEWEL.suspects.find((s) => s.id === selectedSuspectId) ??
-    CASE_01_ROYAL_JEWEL.suspects[0];
+    caseBlueprint.suspects.find((s) => s.id === selectedSuspectId) ??
+    caseBlueprint.suspects[0];
+
+  const backdropSrc = selectedSuspect.backdropSrc ?? caseBlueprint.setting.crimeSceneSrc;
 
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col justify-between overflow-hidden">
-      {/* Subtle museum scene backdrop */}
+      {/* Subtle scene backdrop */}
       <div className="absolute inset-0 pointer-events-none">
         <img
-          src={CASE_01_ROYAL_JEWEL.setting.crimeSceneSrc}
+          src={backdropSrc}
           alt=""
           aria-hidden="true"
           className="w-full h-full object-cover opacity-15 blur-[3px]"
@@ -44,7 +55,7 @@ export const SuspectsStage: React.FC<SuspectsStageProps> = ({ onContinue, onBack
           className="flex items-center gap-2 px-4 py-2 rounded-xl bg-white/5 hover:bg-white/15 border border-white/15 text-sm font-bold text-white transition-colors cursor-pointer whitespace-nowrap"
         >
           <ArrowRight className="w-4 h-4 text-[#F5C451]" />
-          <span>العودة لمسرح الجريمة</span>
+          <span>العودة لمسرح القضية</span>
         </button>
 
         <div className="text-center">
@@ -58,7 +69,7 @@ export const SuspectsStage: React.FC<SuspectsStageProps> = ({ onContinue, onBack
         </div>
 
         <div className="text-xs md:text-sm font-bold text-white/75 whitespace-nowrap">
-          4 مشتبه بهم
+          {caseBlueprint.suspects.length} مشتبه بهم
         </div>
       </header>
 
@@ -66,7 +77,7 @@ export const SuspectsStage: React.FC<SuspectsStageProps> = ({ onContinue, onBack
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 flex flex-col justify-center gap-5">
         {/* 4 Individual Suspect Cards */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
-          {CASE_01_ROYAL_JEWEL.suspects.map((suspect, idx) => {
+          {caseBlueprint.suspects.map((suspect, idx) => {
             const isSelected = suspect.id === selectedSuspectId;
             return (
               <motion.button

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import {
   ArrowLeft,
@@ -11,29 +11,39 @@ import {
   X,
 } from 'lucide-react';
 import { GAME_ASSETS } from '../../constants/assets';
-import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
+import { CASE_01_ROYAL_JEWEL, CaseBlueprint } from '../../data/case01';
 import { SuspectId } from '../../types/game';
 import { DetectiveImage } from '../DetectiveImage';
 import { sfx } from '../../utils/sfx';
 
 interface InterrogationsStageProps {
+  caseBlueprint?: CaseBlueprint;
   onContinue: () => void;
   onExitToMenu: () => void;
 }
 
 export const InterrogationsStage: React.FC<InterrogationsStageProps> = ({
+  caseBlueprint = CASE_01_ROYAL_JEWEL,
   onContinue,
   onExitToMenu,
 }) => {
-  const [activeId, setActiveId] = useState<SuspectId>(CASE_01_ROYAL_JEWEL.suspects[0].id);
+  const [activeId, setActiveId] = useState<SuspectId>(caseBlueprint.suspects[0].id);
   const [reviewedIds, setReviewedIds] = useState<SuspectId[]>([
-    CASE_01_ROYAL_JEWEL.suspects[0].id,
+    caseBlueprint.suspects[0].id,
   ]);
   const [summaryOpen, setSummaryOpen] = useState(false);
 
+  useEffect(() => {
+    setActiveId(caseBlueprint.suspects[0].id);
+    setReviewedIds([caseBlueprint.suspects[0].id]);
+    setSummaryOpen(false);
+  }, [caseBlueprint]);
+
   const activeSuspect =
-    CASE_01_ROYAL_JEWEL.suspects.find((s) => s.id === activeId) ??
-    CASE_01_ROYAL_JEWEL.suspects[0];
+    caseBlueprint.suspects.find((s) => s.id === activeId) ?? caseBlueprint.suspects[0];
+
+  const backdropSrc = activeSuspect.backdropSrc ?? caseBlueprint.setting.crimeSceneSrc;
+  const totalEvidenceCount = caseBlueprint.investigationEvidence.length;
 
   const handleSelectSuspect = (id: SuspectId) => {
     sfx.playClick();
@@ -43,10 +53,10 @@ export const InterrogationsStage: React.FC<InterrogationsStageProps> = ({
 
   return (
     <div className="relative w-full min-h-screen detective-room-bg flex flex-col justify-between overflow-hidden">
-      {/* Subtle museum crime scene backdrop */}
+      {/* Subtle scene backdrop */}
       <div className="absolute inset-0 pointer-events-none">
         <img
-          src={CASE_01_ROYAL_JEWEL.setting.crimeSceneSrc}
+          src={backdropSrc}
           alt=""
           aria-hidden="true"
           className="w-full h-full object-cover opacity-15 blur-[3px]"
@@ -94,7 +104,7 @@ export const InterrogationsStage: React.FC<InterrogationsStageProps> = ({
       <main className="relative z-10 flex-1 max-w-7xl w-full mx-auto px-4 md:px-8 py-5 flex flex-col justify-center gap-5">
         {/* Suspect Selector Tabs */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-          {CASE_01_ROYAL_JEWEL.suspects.map((suspect) => {
+          {caseBlueprint.suspects.map((suspect) => {
             const isActive = suspect.id === activeId;
             const isReviewed = reviewedIds.includes(suspect.id);
             return (
@@ -198,7 +208,7 @@ export const InterrogationsStage: React.FC<InterrogationsStageProps> = ({
         {/* Bottom Navigation */}
         <div className="flex flex-wrap items-center justify-between gap-4">
           <p className="text-sm font-bold text-white/75 tabular-nums">
-            تم استعراض {reviewedIds.length} من 4 ملفات استجواب · انتقل لتحليل الأدلة الخمسة
+            تم استعراض {reviewedIds.length} من {caseBlueprint.suspects.length} ملفات استجواب · انتقل لتحليل الأدلة ({totalEvidenceCount})
           </p>
 
           <button
@@ -209,19 +219,19 @@ export const InterrogationsStage: React.FC<InterrogationsStageProps> = ({
             }}
             className="game-btn-gold flex items-center gap-2.5 px-8 py-3.5 rounded-2xl text-lg font-black cursor-pointer whitespace-nowrap"
           >
-            <span>غرفة تحليل الأدلة (1–5)</span>
+            <span>غرفة تحليل الأدلة (1–{totalEvidenceCount})</span>
             <ArrowLeft className="w-5 h-5" />
           </button>
         </div>
       </main>
 
-      {/* Composite Summary Modal */}
+      {/* Summary Modal */}
       {summaryOpen && (
         <div className="fixed inset-0 z-50 bg-black/85 backdrop-blur-sm flex items-center justify-center p-4">
           <div className="game-panel rounded-3xl max-w-5xl w-full max-h-[92vh] flex flex-col overflow-hidden">
             <div className="px-6 py-4 border-b border-white/10 flex items-center justify-between bg-[#0B1020]/90">
               <h3 className="text-lg md:text-xl font-black text-[#F5C451]">
-                ملخص استجوابات قضية سرقة الجوهرة الملكية
+                ملخص استجوابات قضية {caseBlueprint.title_ar}
               </h3>
               <button
                 type="button"
@@ -234,12 +244,40 @@ export const InterrogationsStage: React.FC<InterrogationsStageProps> = ({
                 <X className="w-5 h-5" />
               </button>
             </div>
-            <div className="p-4 overflow-y-auto flex items-center justify-center bg-[#0B1020]">
-              <img
-                src={GAME_ASSETS.interrogationSummary}
-                alt="ملخص استجوابات سرقة الجوهرة الملكية"
-                className="w-full h-auto max-h-[75vh] object-contain rounded-2xl"
-              />
+            <div className="p-4 sm:p-6 overflow-y-auto bg-[#0B1020]">
+              {caseBlueprint.case_id === 'case01' ? (
+                <div className="flex items-center justify-center">
+                  <img
+                    src={GAME_ASSETS.interrogationSummary}
+                    alt="ملخص استجوابات سرقة الجوهرة الملكية"
+                    className="w-full h-auto max-h-[75vh] object-contain rounded-2xl"
+                  />
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {caseBlueprint.suspects.map((s) => (
+                    <div
+                      key={s.id}
+                      className="rounded-2xl bg-[#131C36] border border-white/15 p-4 flex items-start gap-3.5"
+                    >
+                      <div className="w-16 h-16 rounded-xl bg-white p-1 shrink-0 flex items-center justify-center overflow-hidden">
+                        <DetectiveImage
+                          src={s.portraitSrc}
+                          alt={s.name_ar}
+                          className="h-full w-auto object-contain"
+                        />
+                      </div>
+                      <div className="space-y-1 min-w-0">
+                        <h4 className="font-black text-white text-base">{s.name_ar}</h4>
+                        <p className="text-xs font-bold text-[#F5C451]">{s.role_ar}</p>
+                        <p className="text-xs text-white/85 leading-relaxed">
+                          «{s.statement_ar}»
+                        </p>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           </div>
         </div>

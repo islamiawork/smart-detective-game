@@ -1,74 +1,37 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { motion } from 'motion/react';
 import { ArrowLeft, ArrowRight, Camera, Eye, Footprints, Gem, ShieldAlert } from 'lucide-react';
-import { CASE_01_ROYAL_JEWEL } from '../../data/case01';
+import { CASE_01_ROYAL_JEWEL, CaseBlueprint } from '../../data/case01';
 import { sfx } from '../../utils/sfx';
 
 interface CrimeSceneStageProps {
+  caseBlueprint?: CaseBlueprint;
   onContinue: () => void;
   onBack: () => void;
 }
 
-interface SceneHotspot {
-  id: string;
-  number: string;
-  title: string;
-  detail: string;
-  xPercent: number;
-  yPercent: number;
-  icon: React.ComponentType<{ className?: string }>;
-}
+const HOTSPOT_ICONS = [Gem, Footprints, Camera, ShieldAlert] as const;
 
-const SCENE_HOTSPOTS: SceneHotspot[] = [
-  {
-    id: 'display_case',
-    number: '1',
-    title: 'صندوق العرض المكسور',
-    detail:
-      'تم كسر الواجهة الزجاجية لصندوق الجوهرة الملكية في منتصف القاعة، مما يثير سؤالاً: هل كان اقتحاماً خارجياً أم تمويهاً؟',
-    xPercent: 50,
-    yPercent: 46,
-    icon: Gem,
-  },
-  {
-    id: 'floor_prints',
-    number: '2',
-    title: 'آثار الأقدام والقفازات',
-    detail:
-      'رُصدت آثار أقدام وأدلة مادية على أرضية القاعة قرب واجهة العرض المكسورة.',
-    xPercent: 41,
-    yPercent: 74,
-    icon: Footprints,
-  },
-  {
-    id: 'cctv_camera',
-    number: '3',
-    title: 'كاميرات المراقبة في القاعة',
-    detail:
-      'تُظهر كاميرات القاعة الرئيسية انقطاعاً غامضاً في التسجيل استمر 12 دقيقة متواصلة.',
-    xPercent: 18,
-    yPercent: 22,
-    icon: Camera,
-  },
-  {
-    id: 'access_route',
-    number: '4',
-    title: 'مسار الدخول والخروج',
-    detail:
-      'تخضع أبواب القاعة لصلاحيات دخول محددة؛ يجب فحص سجل الدخول والمفاتيح الاحتياطية.',
-    xPercent: 77,
-    yPercent: 58,
-    icon: ShieldAlert,
-  },
-];
+export const CrimeSceneStage: React.FC<CrimeSceneStageProps> = ({
+  caseBlueprint = CASE_01_ROYAL_JEWEL,
+  onContinue,
+  onBack,
+}) => {
+  const hotspots = caseBlueprint.setting.hotspots;
+  const [selectedId, setSelectedId] = useState<string>(hotspots[0].id);
+  const [inspectedIds, setInspectedIds] = useState<string[]>([hotspots[0].id]);
 
-export const CrimeSceneStage: React.FC<CrimeSceneStageProps> = ({ onContinue, onBack }) => {
-  const [selectedId, setSelectedId] = useState<string>(SCENE_HOTSPOTS[0].id);
-  const [inspectedIds, setInspectedIds] = useState<string[]>([SCENE_HOTSPOTS[0].id]);
+  useEffect(() => {
+    setSelectedId(hotspots[0].id);
+    setInspectedIds([hotspots[0].id]);
+  }, [caseBlueprint.case_id, hotspots]);
 
-  const activeSpot =
-    SCENE_HOTSPOTS.find((spot) => spot.id === selectedId) ?? SCENE_HOTSPOTS[0];
-  const ActiveIcon = activeSpot.icon;
+  const activeIdx = Math.max(
+    0,
+    hotspots.findIndex((spot) => spot.id === selectedId)
+  );
+  const activeSpot = hotspots[activeIdx] ?? hotspots[0];
+  const ActiveIcon = HOTSPOT_ICONS[activeIdx % HOTSPOT_ICONS.length];
 
   const handleSelectSpot = (id: string) => {
     sfx.playClick();
@@ -96,15 +59,15 @@ export const CrimeSceneStage: React.FC<CrimeSceneStageProps> = ({ onContinue, on
 
         <div className="text-center">
           <p className="text-xs font-bold text-[#F5C451]">
-            {CASE_01_ROYAL_JEWEL.setting.location_ar} · مسرح الجريمة
+            {caseBlueprint.setting.location_ar} · مسرح القضية
           </p>
           <h2 className="text-lg md:text-2xl font-black text-white">
-            معاينة مسرح سرقة الجوهرة الملكية
+            معاينة مسرح {caseBlueprint.title_ar}
           </h2>
         </div>
 
         <div className="text-xs md:text-sm font-bold text-white/80 tabular-nums whitespace-nowrap">
-          تم فحص {inspectedIds.length} / {SCENE_HOTSPOTS.length}
+          تم فحص {inspectedIds.length} / {hotspots.length}
         </div>
       </header>
 
@@ -118,15 +81,15 @@ export const CrimeSceneStage: React.FC<CrimeSceneStageProps> = ({ onContinue, on
           className="lg:col-span-8 relative rounded-3xl overflow-hidden border-2 border-[#F5C451]/45 bg-[#0B1020] shadow-2xl min-h-[300px] sm:min-h-[420px]"
         >
           <img
-            src={CASE_01_ROYAL_JEWEL.setting.crimeSceneSrc}
-            alt="مسرح سرقة الجوهرة الملكية"
+            src={caseBlueprint.setting.crimeSceneSrc}
+            alt={`مسرح ${caseBlueprint.title_ar}`}
             className="w-full h-full object-cover select-none"
             draggable={false}
           />
           <div className="absolute inset-0 bg-gradient-to-t from-[#0B1020]/85 via-transparent to-[#0B1020]/30 pointer-events-none" />
 
           {/* Interactive Hotspots */}
-          {SCENE_HOTSPOTS.map((spot) => {
+          {hotspots.map((spot) => {
             const isSelected = spot.id === activeSpot.id;
             const isChecked = inspectedIds.includes(spot.id);
             return (
@@ -154,7 +117,7 @@ export const CrimeSceneStage: React.FC<CrimeSceneStageProps> = ({ onContinue, on
             <div className="flex items-center gap-2.5 text-white">
               <Eye className="w-5 h-5 text-[#F5C451] shrink-0" />
               <p className="text-sm md:text-base font-bold">
-                {CASE_01_ROYAL_JEWEL.setting.incident}
+                {caseBlueprint.setting.incident}
               </p>
             </div>
           </div>
@@ -170,8 +133,8 @@ export const CrimeSceneStage: React.FC<CrimeSceneStageProps> = ({ onContinue, on
 
             {/* Hotspot Selector List */}
             <div className="grid grid-cols-2 lg:grid-cols-1 gap-2">
-              {SCENE_HOTSPOTS.map((spot) => {
-                const SpotIcon = spot.icon;
+              {hotspots.map((spot, idx) => {
+                const SpotIcon = HOTSPOT_ICONS[idx % HOTSPOT_ICONS.length];
                 const active = spot.id === activeSpot.id;
                 return (
                   <button
